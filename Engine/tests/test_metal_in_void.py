@@ -237,7 +237,9 @@ def test_deembedded_line_is_matched():
     assert np.abs(S[:, 0, 0]).max() < 0.01
     ee = (np.unwrap(-np.angle(S[:, 1, 0])) * 299792458.0 / (2 * np.pi * f * GHz * 4 * mm)) ** 2
     assert np.abs(ee / [2.715, 2.723, 2.750] - 1).max() < 0.004
-    z, y = s._slot_port(0, 1 * GHz)
+    assert r.eeff[:, 0] == pytest.approx([2.721, 2.726, 2.745], rel=0.004)  # line data from the port's calibration
+    assert r.z0_line[:, 1].real == pytest.approx([46.9, 47.2, 48.0], rel=0.01)
+    z, y = s._slot_port(0, 1 * GHz)[:2]
     assert z.imag / (2 * np.pi * GHz) == pytest.approx(166e-12, rel=0.02) and y.imag / (2 * np.pi * GHz) == pytest.approx(13.2e-15, rel=0.03)
 
 
@@ -258,3 +260,81 @@ def test_what_cannot_be_deembedded():
     lay.add_via(-3 * mm, 0, drill=0.2 * mm, pad=0.25 * mm, top="L1", bottom="gnd")
     with pytest.raises(ValueError, match="via on the line"):
         Solver(lay.mesh(**cells), st, verbose=False).sweep([3 * GHz])
+
+
+def test_transfer_between_the_planes_of_a_section():
+    """Three layers of one dielectric: csch(u d); two dielectrics: the same from either side."""
+    from mom25d.aperture import _facing_pair, _transfer_admittance
+
+    k0, kr = 2 * np.pi * 10 * GHz / 299792458.0, np.array([1.0, 300.0, 5e3, 1e5]) + 1j
+    u = np.sqrt(kr**2 - k0**2 * 3)
+    yh, ye = _transfer_admittance(Stackup([Dielectric(t * mm, 3.0) for t in (0.1, 0.05, 0.2)], {}, "pec"), kr, k0)
+    d = 0.35 * mm
+    assert yh == pytest.approx(u / np.sinh(u * d), rel=1e-9) and ye == pytest.approx(3 / u / np.sinh(u * d), rel=1e-9)
+    two = [Dielectric(0.1 * mm, 2.0), Dielectric(0.3 * mm, 9.0)]
+    a, b = (_transfer_admittance(Stackup(s, {}, "pec"), kr, k0) for s in (two, two[::-1]))
+    assert np.allclose(a, b, rtol=1e-9)
+    # static limit, electrostatics between two plates: gq -> -4 / (4 pi) sum of 1 / R over the images at odd multiples of d
+    p = _facing_pair(Stackup([Dielectric(d, 1.0)], {}, "pec"), 5.0, 3 * mm)
+    r = np.array([0.0, 0.3, 1.0]) * mm
+    im = lambda x: sum(4 / (4 * np.pi * np.hypot(x, (2 * n + 1) * d)) for n in range(200000))  # noqa: E731
+    g = p.gV(r)
+    assert (g[0] - g[1:]).real == pytest.approx([-(im(0.0) - im(x)) for x in r[1:]], rel=1e-3)
+
+
+def test_openings_of_one_plane_see_each_other():
+    """Two lines in openings of their own, given together or one by one, with equal or different cells (decision 95; before, the
+    couplings of -34 / -31 dB at 5 GHz came out as -39 / -33 dB)."""
+    f, L, w = np.array([5.0, 20.0]) * GHz, 6 * mm, 0.5 * mm
+
+    def solve(how):
+        lay, void = Layout(), []
+        for y in (-0.6 * mm, 0.6 * mm):
+            void.append(box(-L / 2 - G, y - 0.48 * mm, L / 2 + G, y + 0.48 * mm).difference(box(-L / 2, y - w / 2, L / 2, y + w / 2)))
+            for s in (-1, 1):
+                lay.add_slot_port(f"{y}{s}", (s * (L / 2 + 0.25 * mm), y), (s * (L / 2 - 0.05 * mm), y), "L1", width=0.3 * mm)
+                for x in np.arange(-3.5, 3.6):
+                    if y > 0:
+                        lay.add_via(x * mm, s * 1.6 * mm, drill=0.3 * mm, pad=0.5 * mm, top="L1", bottom="gnd")
+        if how == "together":
+            lay.add_aperture("L1", void[0].union(void[1]))
+        else:
+            lay.add_aperture("L1", void[0])
+            lay.add_aperture("L1", void[1], **(dict(max_cell=0.1 * mm) if how == "cells" else {}))
+        st = Stackup([Dielectric(H, ER, 0.002), Dielectric(0.01 * mm, 1.0)], metals={}, top="air", planes={"L1": 1})
+        s = Solver(lay.mesh(0.2 * mm, edge_cell=0.05 * mm, kind="tri"), st, verbose=False)
+        return s.sweep(f, interp=None).renormalize(50.0)
+
+    S = solve("together")
+    assert 20 * np.log10(np.abs(S[0, 2:, 0])) == pytest.approx([-34.2, -31.5], abs=0.5)
+    assert np.abs(solve("one by one") - S).max() < 1e-9
+    assert np.abs(solve("cells") - S).max() < 0.01
+    lay = Layout()
+    lay.add_rect(0, 0, 2 * mm, mm)
+    lay.add_aperture("L1", box(0, 0, mm, mm)).add_aperture("L1", box(mm, 0, 2 * mm, mm), max_cell=0.1 * mm)
+    with pytest.raises(ValueError, match="share an edge"):
+        lay.mesh(0.2 * mm, edge_cell=0.05 * mm, kind="tri")
+
+
+def test_openings_of_two_planes_see_each_other():
+    """0.3 / 0.2 mm GCPW, 0.3 mm of eps_r 3, a second plane 0.1 mm above the ground with a slot under the line. 2-D FD (as tests/data/aperture_fd2d.py),
+    Z0 [ohm] and eeff: no second plane 74.09 / 2.131, slot half-width 0.2 mm 70.34 / 2.162, 0.4 mm 73.86 / 2.132, solid 63.67 / 2.225."""
+    out = []
+    for half in (None, 0.2, 0.4):
+        lay, L = Layout(), 2 * mm
+        lay.add_aperture("L1", box(-L / 2 - G, -0.35 * mm, L / 2 + G, 0.35 * mm).difference(box(-L / 2, -0.15 * mm, L / 2, 0.15 * mm)))
+        if half:
+            lay.add_aperture("L2", box(-L / 2 - G, -half * mm, L / 2 + G, half * mm))
+        for y in (-0.8 * mm, 0.8 * mm):
+            for x in np.arange(-2, 2.1, 0.5) * mm:
+                lay.add_via(x, y, drill=0.2 * mm, pad=0.4 * mm, top="L1", bottom="gnd", connect=("L2",) if half else ())
+        for s in (-1, 1):
+            lay.add_slot_port(f"P{s}", (s * (L / 2 + 0.25 * mm), 0), (s * (L / 2 - 0.05 * mm), 0), "L1", width=0.2 * mm, deembed=True)
+        st = Stackup([Dielectric(0.1 * mm, 3.0), Dielectric(0.2 * mm, 3.0), Dielectric(0.01 * mm, 1.0)], metals={}, top="air",
+                     planes={"L2": 1, "L1": 2} if half else {"L1": 2})
+        r = Solver(lay.mesh(0.15 * mm, edge_cell=0.04 * mm, kind="tri"), st, verbose=False).sweep([5 * GHz])
+        out.append((r.z0_line[0, 0].real, r.eeff[0, 0]))
+    z, e = np.array(out).T
+    assert z[0] == pytest.approx(74.09, rel=0.02)
+    assert z[1:] / z[0] == pytest.approx([70.34 / 74.09, 73.86 / 74.09], abs=0.008)  # 0.85 before, as over solid copper
+    assert e[1:] / e[0] == pytest.approx([2.1618 / 2.1305, 2.1323 / 2.1305], abs=0.005)

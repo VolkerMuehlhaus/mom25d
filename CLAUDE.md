@@ -1275,6 +1275,15 @@ Units are SI (metres, Hz); `mm`, `GHz` helpers exported. Time convention e^{jωt
     - Other shapes (0.3 mm line, 0.1 + 0.2 mm of eps_r 3, lines of 3 and 5 mm, |S11| (linear) at the line's own Z0, up to 10 / 20 / 30 GHz): plain 0.002 / 0.002 / 0.002, second plane cleared under the line 0.004 / 0.003 / 0.007,
       one gap twice as wide 0.001 / 0.003 / 0.008, strap of no width 0.005 / 0.005 / 0.010; eeff of the two lengths within 0.3 %. Openings of other planes are cut and continued like the port's own.
     - Time: two small dense models at three frequencies per kind of port, about 10 s here (N 733 and 1171), once per Solver as long as the highest frequency does not rise.
+    - `z0_line` and `gamma` of the sweep result hold the line's Z0 and j beta from the same two lines (`slotcal.split`): 46.9 / 47.2 / 48.0 ohm at 1 / 10 / 20 GHz, the same with half the cells (feed ports on a meshed pour 47.3 / 47.4 / 48.4). The attenuation came out at -3 to +6 dB/m:
+      what is left of the ports' own losses is larger than that of 2 mm of line. Set to 0.
+95. **Openings that see each other** (2026-12-30; `aperture._facing_pair`, `_transfer_admittance`, `Mesh.joined`; tests at the end of `test_metal_in_void.py`). Every `add_aperture` had its own M-M block and nothing between the blocks, without a word in the docs. An opening
+    next to another one in the same plane saw copper there; one in the next plane too, i.e. the second plane cleared under a line acted as solid. Found while looking at the copper loss of the openings.
+    - One plane: regions with equal cells are merged before meshing, others joined into one mesh (`Mesh.joined`); if those touch, an error (the seam would be a wire).
+    - Two planes of one closed section: minus the transfer admittances y^h, y^e (TL current at the shorted top for 1 V at the bottom) in the place of the input admittances, static part 4 eps / (4 pi R), 4 / (4 pi R) with R over the section height in closed form. All openings are one
+      mesh with a layer per plane, assembled by `solver.assemble`.
+    - 0.3 / 0.2 mm GCPW on 0.3 mm of eps_r 3, second plane 0.1 mm above the ground with a slot of half-width 0.2 / 0.4 / 0.6 mm, Z0: 71.5 / 75.0 / 75.0 ohm, without that plane 75.0 (2-D FD 70.3 / 73.9 / 74.1, without 74.1); before 64.5 at 0.4 mm (FD solid 63.7).
+    - A via through several meshed openings is still wrong (one quasi-static piece without coupling to the openings, decision 36): use `antipad=`.
 
 
 ## Validation baseline (keep these numbers when changing things)

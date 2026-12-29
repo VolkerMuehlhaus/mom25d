@@ -801,16 +801,31 @@ class Layout:
         m.cells = dict(max_cell=max_cell, edge_cell=edge_cell, kind=kind, min_angle=min_angle, max_aspect=max_aspect,
                        edge_growth=edge_growth)
         if self.apertures:
-            groups = []
+            parts = {}  # planes -> [cell sizes, region]: openings of one plane with the same cells are meshed as one
             for lo, hi, region, mc, ec, *sz in self.apertures:
-                sub = Layout()
-                sub.add_polygon(region, layer="aperture")
                 if ec is None:
                     ec = 0.5 * edge_cell if edge_cell else None
                 if mc is None:
                     mc = min(max_cell, 2.5 * edge_cell) if edge_cell else max_cell
-                am = sub.mesh(mc, ec, None, kind, min_angle, max_aspect, size=sz[0] if sz else None, edge_growth=edge_growth)
-                groups.append(dict(planes=(lo, hi), mesh=am))
+                cells = (mc, ec, sz[0] if sz else None)
+                here = parts.setdefault((lo, hi), [])
+                for p in here:
+                    if p[0] == cells:
+                        p[1] = p[1].union(region)
+                        break
+                    if p[1].distance(region) == 0 and p[1].intersection(region).length > 0:
+                        raise ValueError(f"openings of plane {lo!r} with different cell sizes overlap or share an edge: give them "
+                                         "as one opening (size= grades its cells)")
+                else:
+                    here.append([cells, region])
+            groups = []
+            for planes, here in parts.items():
+                meshes = []
+                for (mc, ec, size), region in here:
+                    sub = Layout()
+                    sub.add_polygon(region, layer="aperture")
+                    meshes.append(sub.mesh(mc, ec, None, kind, min_angle, max_aspect, size=size, edge_growth=edge_growth))
+                groups.append(dict(planes=planes, mesh=meshes[0] if len(meshes) == 1 else Mesh.joined(meshes)))
             m.set_apertures(groups)
         return m
 
@@ -854,6 +869,14 @@ class Mesh:
         self.edge_layer = self.tri_layer[self.tp]
         self.planes = list(getattr(layout, "planes", []))
         self._vias(layout.all_vias() if layout is not None else [])
+
+    @classmethod
+    def joined(cls, meshes, layers=False):
+        """One mesh of several separate ones, in their order (nodes, triangles and RWG functions); layers: each on a layer of its own."""
+        at = np.cumsum([0] + [len(m.nodes) for m in meshes])
+        tl = np.repeat(np.arange(len(meshes)) if layers else np.zeros(len(meshes), int), [len(m.tris) for m in meshes])
+        return cls(np.vstack([m.nodes for m in meshes]), np.vstack([m.tris + a for m, a in zip(meshes, at)]), tri_layer=tl,
+                   layer_names=[str(i) for i in range(len(meshes))] if layers else ("aperture",))
 
     @classmethod
     def from_layout(cls, layout, max_cell, edge_cell=None, snap=None, edge_growth=0.0):

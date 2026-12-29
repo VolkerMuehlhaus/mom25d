@@ -189,7 +189,7 @@ lay.add_via(2*mm, 0, 0.3*mm, top="top", bottom="gnd", connect=("L2",))  # ground
 
   The pour is then infinite. Such lines have no feed (wave) ports yet. A slot port adds its strap's inductance and the capacitance
   of the line's open end to S (0.17 nH and 13 fF for the line above); at the end of a straight line `deembed=True` takes both off with
-  two auxiliary lines cut from the layout (`slotcal.py`), and S refers to the end of the line. Against the same line in
+  two auxiliary lines cut from the layout (`slotcal.py`), S refers to the end of the line, and `z0_line` / `eeff` of the sweep result hold the line's own values. Against the same line in
   meshed copper with feed ports: largest |dS| (linear) at 10 / 20 GHz 0.23 / 0.55 without, 0.001 / 0.014 with it.
 - **Antipads (experimental):** `add_via(..., antipad=0.7*mm)` models the
   clearance hole where a via passes a plane (`antipad.py`). The via is

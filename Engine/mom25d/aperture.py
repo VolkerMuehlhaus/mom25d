@@ -80,7 +80,7 @@ from .backref import BackRef
 from .constants import C0, EPS0, MU0
 from .greens import _csqrt_re_pos, _gauss_panels
 from .integrals import TRI3_BARY, TRI3_W, TRI7_BARY, TRI7_W, quad_points
-from .layered import _Pair
+from .layered import _Pair, _ZeroPair
 
 N_IMAGES = 60  # vertical-current images per side in a closed section
 
@@ -168,6 +168,38 @@ def _input_admittance(sec, kr, k0, side):
     _, _, _, L, _, _ = _lines(sec, kr, k0)
     N = len(sec.layers)
     return tuple(L[p][2][0] if side == "up" else L[p][1][N] for p in ("h", "e"))
+
+
+def _transfer_admittance(sec, kr, k0):
+    """(y^h, y^e) from the bottom plane of a closed section to its top one: TL current at the shorted top for 1 V at the bottom."""
+    u, x, _, L, eps, t = _lines(sec, kr, k0)
+    out = []
+    for pol in ("h", "e"):
+        y = L[pol][0]
+        v, i, scale = 0.0, 1.0, 1.0
+        for k in range(len(t) - 1, -1, -1):  # downwards; cosh and sinh without their factor e^x / 2
+            e = np.exp(-2 * x[k])
+            v, i = v * (1 + e) + i * (1 - e) / y[k], i * (1 + e) + v * y[k] * (1 - e)
+            scale = scale * 2 * np.exp(-x[k])
+        out.append(scale / v)
+    return out
+
+
+def _facing_pair(sec, k0, rho_max):
+    """Kernels between openings in the two planes of a closed section (decision 95): minus the transfer admittances, in the form
+    of the self term. Static part c / (4 pi R), R over the section height, in closed form."""
+    d, tmin = float(sec.z[-1]), min(l.t for l in sec.layers)
+    kmax_r = k0 * np.sqrt(max(l.eps_r for l in sec.layers))
+
+    def kernels(kr):
+        yh, ye = _transfer_admittance(sec, kr, k0)
+        return -np.stack([ye, (yh + k0**2 * ye) / kr**2])
+
+    kb = 15.0 / tmin
+    c = (kernels(np.array([kb + 0j])) * 2 * kb)[:, 0] * np.exp(kb * d) if kb * d < 600 else np.zeros(2, complex)
+    rho = _rho_table(rho_max, tmin, 2 * np.pi / kmax_r)
+    S = _hankel(rho, lambda kr: kernels(kr) - c[:, None] * np.exp(-kr * d) / (2 * kr), _path(k0, kmax_r, tmin, rho_max), 0)
+    return _Pair(d, c[0], c[1], 0.0, CubicSpline(rho, S.T), CubicSpline(rho, np.zeros_like(rho, dtype=complex)))
 
 
 def _path(k0, kmax_r, tmin, rho_max, order=12):
@@ -309,15 +341,17 @@ class ApertureKernels:
 
 
 class _SelfGreens:
-    """Minimal greens object for solver.assemble on the aperture mesh."""
+    """Minimal greens object for solver.assemble on the meshes of all openings, one layer per plane.
+    pairs: {(i, j), i <= j: kernels}; planes without a section in common do not see each other."""
 
-    def __init__(self, omega, pair):
+    def __init__(self, omega, pairs, z):
         self.omega = omega
-        self._pair = pair
+        self._pairs, self._z = pairs, z
         self.h = 1.0
 
     def pair(self, i, j):
-        return self._pair
+        i, j = min(i, j), max(i, j)
+        return self._pairs.get((i, j)) or _ZeroPair(self._z[j] - self._z[i])
 
 
 # ------------------------------------------------------------- quadrature
@@ -413,11 +447,15 @@ class ApertureModel:
             sec = {"up": b_hi, "dn": b_lo - 1}
             levels = {s: [n for n in m.layer_names if st.section(n) == k] for s, k in sec.items()}
             am = g["mesh"]
-            from .solver import AssemblyGeometry
+            self.groups.append(dict(lo=lo, hi=hi, mesh=am, off=g["off"], levels=levels, sec=sec, tri=_tri_data(am)))
+        self.groups.sort(key=lambda g: st.planes[g["lo"]])
+        from .mesh import Mesh
+        from .solver import AssemblyGeometry
 
-            geom = AssemblyGeometry(am)
-            self.groups.append(dict(lo=lo, hi=hi, mesh=am, off=g["off"], levels=levels, sec=sec, geom=geom,
-                                    tri=_tri_data(am)))
+        self.all = Mesh.joined([g["mesh"] for g in self.groups], layers=True)
+        self.z = np.array([st.level_z(g["lo"]) for g in self.groups])
+        self.geom = AssemblyGeometry(self.all, zl=self.z)
+        self.facing = [(i, i + 1) for i in range(len(self.groups) - 1) if self.groups[i]["sec"]["up"] == self.groups[i + 1]["sec"]["dn"]]
         self.n = m.n_ap
         self.main = _tri_data(m)
         self._vert = self._vertical_sources()
@@ -476,19 +514,22 @@ class ApertureModel:
         Bt = []  # per group: (na x n_main) sparse rows
         Y = np.zeros((self.n, self.n), complex)
         omega = 2 * np.pi * freq
-        for g in self.groups:
-            am = g["mesh"]
-            na = am.n_basis
-            cols = slice(g["off"] - n_main, g["off"] - n_main + na)
-            K = ApertureKernels(freq, sol.stack.at(freq), g["lo"], g["hi"], g["levels"], sol.rho_max)
-            Zs = assemble(am, _SelfGreens(omega, K.self_pair), geom=g["geom"])
-            Yg = -(EPS0 / MU0) * Zs
-            if K.t_slot:
-                ii, jj, gv = g["geom"].gram
-                np.add.at(Yg, (ii, jj), -1j * omega * EPS0 * K.eps_slot * K.t_slot * gv)
-            Y[cols, cols] += Yg
-            Bt.append(self._coupling(g, K, "up") - self._coupling(g, K, "dn"))
-        return sp.vstack(Bt).T.tocsr(), Y
+        st, pairs, at, thick = sol.stack.at(freq), {}, [], []
+        for i, g in enumerate(self.groups):
+            K = ApertureKernels(freq, st, g["lo"], g["hi"], g["levels"], sol.rho_max)
+            pairs[i, i] = K.self_pair
+            at.append(g["off"] - n_main + np.arange(g["mesh"].n_basis))
+            thick.append(K.eps_slot * K.t_slot)
+            Bt.append((g["off"], self._coupling(g, K, "up") - self._coupling(g, K, "dn")))
+        for i, j in self.facing:  # openings in the two planes of one section
+            pairs[i, j] = _facing_pair(st.section_stack(self.groups[i]["sec"]["up"]), 2 * np.pi * freq / C0, sol.rho_max)
+        Yg = -(EPS0 / MU0) * assemble(self.all, _SelfGreens(omega, pairs, self.z), geom=self.geom)
+        if any(thick):
+            ii, jj, gv = self.geom.gram
+            np.add.at(Yg, (ii, jj), -1j * omega * EPS0 * np.array(thick)[self.all.edge_layer[ii]] * gv)
+        at = np.concatenate(at)
+        Y[np.ix_(at, at)] = Yg
+        return sp.vstack([b for _, b in sorted(Bt, key=lambda q: q[0])]).T.tocsr(), Y
 
     def _coupling(self, g, K, side):
         """D_side = <f_m^M, H_side(unit source n)> as a sparse (na x n_main)
