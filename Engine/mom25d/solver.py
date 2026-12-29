@@ -803,8 +803,8 @@ class SweepResult:
     freqs: np.ndarray
     S: np.ndarray  # (F,P,P), referenced to each port's line impedance z0
     z0: np.ndarray  # (F,P) reference (line) impedances used for S
-    gamma: np.ndarray  # (F,P) fitted propagation constants
-    z0_line: np.ndarray  # (F,P) line impedances extracted by the MoM
+    gamma: np.ndarray  # (F,P) fitted propagation constants (internal ports: 0, but for slot ports with deembed=)
+    z0_line: np.ndarray  # (F,P) line impedances extracted by the MoM (internal ports: z_ref, likewise)
     fit_residual: np.ndarray  # (F,P)
     port_names: list
     currents: list = None  # per frequency: (Nb, P) RWG coefficients
@@ -2033,6 +2033,7 @@ class Solver:
             cur = gap_currents - 2j * np.pi * f * self._gap_capacitance() @ V
             Acoef[npt:] = (V + zi[:, None] * cur) / (2 * zi[:, None])  # current-normalized: a / sqrt(z)
             Bcoef[npt:] = -(V - zi[:, None] * cur) / (2 * zi[:, None])  # -b / sqrt(z)
+            zl[npt:] = zi
             for k in [k for k, ip in enumerate(self.iports) if ip["kind"] == "slot"]:
                 # source I_s = 1 A with z_ref in parallel, V = -(port vector . m) = -gap_currents (decision 91):
                 # a / sqrt(z) = I_s / 2, -b / sqrt(z) = I_s / 2 - V / z
@@ -2043,8 +2044,8 @@ class Solver:
                     v, i = -gap_currents[k], Vs[k] + gap_currents[k] / zi[k]
                     v = v - zy[0] * i
                     i = i - zy[1] * v
+                    gam[npt + k], zl[npt + k] = zy[2:]
                     Acoef[npt + k], Bcoef[npt + k] = (i + v / zi[k]) / 2, (i - v / zi[k]) / 2
-            zl[npt:] = zi
         SI = -Bcoef @ np.linalg.inv(Acoef)  # S for current-normalized waves
         if npt and self.z0_fixed is None:
             zr[:npt] = self._reciprocal_z0(SI[:npt, :npt], zl[:npt].real)
@@ -2057,7 +2058,7 @@ class Solver:
         return d[:, None] * SI / d[None, :], zr, gam, zl, res, Acoef
 
     def _slot_port(self, k, f):
-        """(Z, Y) to be taken off internal port k at f (slotcal.py), or None."""
+        """(Z, Y) to be taken off internal port k at f, gamma and Z0 of its line (slotcal.py), or None."""
         return self._slot_calibration()(self, k, f)
 
     def _slot_calibration(self):

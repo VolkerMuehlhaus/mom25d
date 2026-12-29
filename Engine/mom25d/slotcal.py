@@ -10,8 +10,6 @@ port, C at the line) settles.
 The auxiliary lines are cut from the layout itself: the opening from beyond the port to `reach` behind the line's end as drawn,
 with its vias; from there on the cross-section and the nearest via row on each side go on unchanged."""
 
-import dataclasses
-
 import numpy as np
 
 NODES = (0.067, 0.5, 0.933)  # calibration frequencies, (f / highest frequency of the sweep)^2; L and C are quadratic in f^2
@@ -170,25 +168,53 @@ def chain(S, z=50.0):
     return np.moveaxis(T / (2 * c), 2, 0)
 
 
-def series_shunt(solver, port_end, fmax):
-    """Polynomials in (f / fmax)^2 of L [H] and C [F] of a port (LineEnd)."""
-    from .solver import Solver
-
-    st = dataclasses.replace(solver.stack, sigma=None)
-    f = fmax * np.sqrt(NODES)
-    L, T = port_end.length(), []
-    for k in (1, 2):
-        m = port_end.layout(k * L).mesh(**{**solver.mesh.cells, "kind": "tri"})
-        T.append(chain(Solver(m, st, verbose=False, method="dense").sweep(f, interp=None).renormalize(50.0)))
+def split(T, length, beta):
+    """The port and the line from the chain matrices T = (T1, T2) of lines of `length` and twice that: series Z [ohm] and shunt
+    Y [S] of the port, gamma [1/m] (its phase constant is the one nearest to beta) and Z0 [ohm] of the line."""
     X = T[0] @ np.linalg.solve(T[1], T[0])  # [[1 + 2 Z Y, 2 Z (1 + Z Y)], [2 Y, 1 + 2 Z Y]]
     Y = X[:, 1, 0] / 2
     Z = X[:, 0, 1] / (1 + np.sqrt(1 + 2 * X[:, 0, 1] * Y))
-    w = 2 * np.pi * f
-    return np.polyfit(NODES, (Z / (1j * w)).real, 2), np.polyfit(NODES, (Y / (1j * w)).real, 2)
+    one = np.ones_like(Y)
+    G = np.moveaxis(np.array([[1 + Z * Y, Z], [Y, one]]), 2, 0)
+    rev = np.moveaxis(np.array([[one, Z], [Y, 1 + Z * Y]]), 2, 0)
+    M = [np.linalg.solve(G, t) @ np.linalg.inv(rev) for t in T]
+    g = np.arccosh(0.5 * (M[0][:, 0, 0] + M[0][:, 1, 1]) + 0j)
+    g = np.array([g, -g])
+    g = g + 2j * np.pi * np.round((beta * length - g.imag) / (2 * np.pi))
+    g = np.take_along_axis(g, np.abs(g.imag - beta * length).argmin(0)[None], 0)[0]
+    M = np.where((np.abs(np.sinh(g)) > np.abs(np.sinh(2 * g)))[:, None, None], *M)  # the one further from half a wavelength
+    z = np.sqrt(M[:, 0, 1] / M[:, 1, 0])
+    return Z, Y, g / length, np.where(z.real < 0, -z, z)
+
+
+class PortFit:
+    """Port and line up to fmax from auxiliary lines solved at three frequencies."""
+
+    def __init__(self, solver, end, fmax):
+        from .solver import Solver
+
+        self.fmax = fmax
+        x, L, T = np.array(NODES), end.length(), []
+        f = fmax * np.sqrt(x)
+        for k in (1, 2):
+            m = end.layout(k * L).mesh(**{**solver.mesh.cells, "kind": "tri"})
+            T.append(chain(Solver(m, solver.stack, verbose=False, method="dense").sweep(f, interp=None).renormalize(50.0)))
+        w = 2 * np.pi * f
+        er = [np.real(d.eps_r) for d in solver.stack.layers]
+        Z, Y, g, z0 = split(T, L, w / 299792458.0 * np.sqrt(0.5 * (1 + max(er))))
+        # reactances and phase constant per omega, Z0: quadratic in f^2. The attenuation of a line this short is below what
+        # is left of the ports' own losses: not given
+        self.even = {n: np.polyfit(x, v, 2) for n, v in (("L", (Z / w).imag), ("C", (Y / w).imag), ("beta", g.imag / w), ("z0", z0.real))}
+
+    def __call__(self, f):
+        """Z [ohm], Y [S] of the port, j beta [1/m] and Z0 [ohm] of the line at f."""
+        u, w = f / self.fmax, 2 * np.pi * f
+        q = {n: np.polyval(p, u * u) for n, p in self.even.items()}
+        return 1j * w * q["L"], 1j * w * q["C"], 1j * w * q["beta"], q["z0"]
 
 
 class SlotCalibration:
-    """Series impedance and shunt admittance of the slot ports with deembed=, for sweeps up to the highest frequency so far."""
+    """Port and line data of the slot ports with deembed=, for sweeps up to the highest frequency so far."""
 
     def __init__(self, solver):
         self.ends = {k: LineEnd(solver.mesh.layout, p) for k, p in enumerate(solver.iports)
@@ -196,7 +222,7 @@ class SlotCalibration:
         self.fmax, self.fit = 0.0, {}
 
     def __call__(self, solver, k, f):
-        """(Z [ohm], Y [S]) of internal port k at f, or None."""
+        """PortFit values of internal port k at f, or None."""
         if k not in self.ends:
             return None
         top = max(f, solver._fmax)
@@ -205,6 +231,5 @@ class SlotCalibration:
         if k not in self.fit:
             key = self.ends[k].key()
             same = [j for j in self.fit if self.ends[j].key() == key]
-            self.fit[k] = self.fit[same[0]] if same else series_shunt(solver, self.ends[k], self.fmax)
-        l, c = (np.polyval(p, (f / self.fmax) ** 2) for p in self.fit[k])
-        return 2j * np.pi * f * l, 2j * np.pi * f * c
+            self.fit[k] = self.fit[same[0]] if same else PortFit(solver, self.ends[k], self.fmax)
+        return self.fit[k](f)
