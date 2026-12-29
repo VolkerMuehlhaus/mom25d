@@ -505,7 +505,7 @@ class Layout:
                                         layer=layer, z_ref=float(z_ref), deembed=bool(deembed)))
         return self
 
-    def add_slot_port(self, name, a, b, plane, z_ref=50.0, width=0.0):
+    def add_slot_port(self, name, a, b, plane, z_ref=50.0, width=0.0, deembed=False):
         """Internal port across a plane opening (aperture, `add_aperture`): a current source in parallel with
         z_ref driving current from point a to point b (x, y) [m] along the straight path a -> b, port voltage
         V = V(b) - V(a) = -integral of E along the path. The path may start and end on copper (plane or a copper
@@ -513,13 +513,17 @@ class Layout:
         counts. E.g. a from the plane across the slot to b on a line that is an island of the opening (a line in
         a void of an outer-layer pour modelled as a plane): the dual of a gap port (decision 91). `width` [m]
         spreads the source current evenly over that width across the path (a strap like a gap port's bridge;
-        0: a filament, whose inductance depends on the mesh)."""
+        0: a filament, whose inductance depends on the mesh).
+        `deembed=True`, for a port across the gap at the end of a straight line: the series inductance of the strap and the
+        capacitance of the line's open end are taken off, S refers to the end of the line (slotcal.py, decision 94). They are
+        found from two auxiliary lines with the cross-section and the via rows of this one, which must be straight for the
+        opening's width behind the end, or for `deembed=<length [m]>`."""
         names = ([q.name for q in self.lumped] + [q.name for q in self.ports] + [q["name"] for q in self.internal_ports]
                  + [q["name"] for q in self.slot_lumped])
         if name in names:
             raise ValueError(f"name {name!r} already used")
         self.internal_ports.append(dict(kind="slot", name=name, plane=plane, a=tuple(map(float, a)),
-                                        b=tuple(map(float, b)), z_ref=float(z_ref), width=float(width)))
+                                        b=tuple(map(float, b)), z_ref=float(z_ref), width=float(width), deembed=deembed))
         self._touch()
         return self
 

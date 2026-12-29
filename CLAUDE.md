@@ -106,6 +106,7 @@ Bare module names are in `Engine/mom25d/`.
 | `dxf.py` | DXF import (ezdxf): closed polylines with bulges + circles per layer in metres, keyhole-slit cleanup, `outline` (closes seams between touching outline pieces), `split_by_vias` (signal vs stitched ground copper), `header_units` (report only) |
 | `Engine/tests/test_dxf.py` | synthetic DXF (header cm, data mm): bulge arc area, keyhole -> interior ring, signal/ground split, outline seam (~3 s) |
 | `box.py` | shielding box: `BoxTable` (smooth part of the periodic kernel), `BoxedGreens` (wraps the open kernels; via TEM and image terms, line voltage, calibration of wall ports), `add_box_terms` (fill, with `_fast.box_vals`) |
+| `slotcal.py` | `LineEnd`, `SlotCalibration`: auxiliary lines cut from the layout round a slot port, series L and shunt C taken off (decision 94) |
 | `leakage.py` + `templates/leakage.html` | parallel-plate cavity leakage: `cavity_leakage` (per closed section: TEM power per via P_a = 1/2 Re(I_a* Z_TEM I), total, angular pattern, cavity voltage map), `leakage_case` / `leakage_view` (self-contained dark page: map + per-via table + polar + power budget). Lossless transition without stitching: cavity 93-97 % of 1-|S|^2 (rest = top radiation); resolution ~0.1 % P_inc per via (J0(ka) self term). Model: `Models/plane_transition/analysis/leakage_map.py` |
 | `adaptive.py` | `adaptive`, `RationalFit`: adaptive frequency sweep (`sweep(adaptive=True)`, decision 46); tests `Engine/tests/test_adaptive.py` |
 | `portfit.py` | line data of the ports smooth over frequency (`sweep(smooth_ports=True)`, decision 47) |
@@ -1250,7 +1251,7 @@ Units are SI (metres, Hz); `mm`, `GHz` helpers exported. Time convention e^{jωt
       Unknowns 5685 -> 1171 (4 mm) and 8015 -> 2083 (8 mm), time per frequency 4.8 -> 1.5 s and 7.0 -> 2.7 s (busy machine).
     - Dense, H-matrix and FFT solver agree within 3e-6 with a strip on a level above (1-25 GHz); that needs the openings' weak
       couplings in the preconditioner (`HOperator.PREC_AP_FULL`). At 0.1 GHz GMRES does not get below 1e-4: dense solver.
-    - Not done: feed (wave) ports on island lines (use slot ports and reference lines, or qs2d Z0), multi-terminal
+    - Not done: feed (wave) ports on island lines (slot ports with `deembed=True`, decision 94; Z0 from a 2-D solver), multi-terminal
       components on slot paths, FFT / H-matrix solver and grid mesh for models without any meshed copper (dense, `kind="tri"`), the slot field
       for `line_voltage`.
 92. **Neighbouring box-wall ports calibrated together** (2026-12-29; `box.port_capacitances`, `NEIGHBOURS` = 3, test `test_neighbouring_box_ports_calibrated_together`). Decision 77 with n lines instead of one: T1 T2^-1 T1 = [[1, 0], [2 Y, 1]] with Y n x n, C symmetric.
@@ -1261,6 +1262,19 @@ Units are SI (metres, Hz); `mm`, `GHz` helpers exported. Time convention e^{jωt
     points; before, 7 points for every pair and numpy. `boxinterp` asks for the matrix itself instead of the voltages of a unit matrix of charges. Notch filter in a closed box, N 2417, 301 points: 41 -> 22 s; |dS| 3e-6.
     - Checked at the same time (closed box 9.6 x 9.4 x 5.25 mm, two stitched 4 mm GCPW lines, gap ports): couplings of -51 to -69 dB within 1.5 dB of Palace from 5 to 25 GHz. With an open top the box is an endless chimney here (Palace with a lossy chimney: within 1.3 dB, 3 dB at one null of -70 dB);
       Sonnet and an absorbing face end it at 5 mm. That alone moves the near end coupling by up to 6 dB.
+94. **Slot ports at the end of a line de-embedded** (2026-12-29; `slotcal.py`, `add_slot_port(deembed=)`, `Solver._slot_port`; tests at the end of `test_metal_in_void.py`). The dual of decision 77, but here the series part is the large one.
+    - T1 T2^-1 T1 = G rev(G) for lines of length L and 2 L with the port at both ends. For the 0.556 / 0.2 mm GCPW of decision 91, strap 0.3 mm: L 166 pH, C 13.3 fF, the same for cells of 0.2 / 0.04 and 0.12 / 0.025 mm and for L = 2, 3, 4 mm;
+      132 pH for a 0.5 mm strap. L rises by 5 % to 20 GHz and 13 % to 30 GHz, C falls by 1 and 6 %: three frequencies, quadratic in f^2.
+    - **G rev(G) leaves one number free:** G D with D = diag(r, 1 / r) gives the same product, i.e. the line's Z0 changes by r^2 (3 % at 20 GHz between the orders L - C and C - L). L at the port, C at the line keeps the plain line's Z0 at 46.9-47.2 ohm from 1 to 15 GHz
+      (46.9-45.6 the other way round), and agrees with feed ports on a meshed pour (47.0-47.6).
+    - Only the reactances are taken off: the real parts (0.07 ohm, 30-45 uS at 20 GHz) change with the length of the auxiliary lines, and taking them off gave |S| above 1 at 30 GHz.
+    - Vias belong to it: without those beyond the end of the line L is 5 pH higher, with rows 0.4 mm further out 8 pH (26 at 20 GHz). So the opening and vias round the end are copied from the layout, the nearest row on each side continued.
+      L is a whole number of pairs of via pitches: then the middles of both lines look alike.
+    - Stepped line (7 mm, 2 mm of it 0.25 mm wide) against meshed copper with GCPW feeds (N 10 796, here 2205), |dS| at 1 / 3 / 5 / 10 / 15 / 20 / 25 / 30 GHz: 0.025 0.075 0.12 0.23 0.42 0.55 0.49 0.49 -> 0.0005 0.003 0.002 0.001 0.004 0.014 0.021 0.028.
+      Longer feeds and a wider pour move the reference itself by 0.005 at 20 and 0.04 at 30 GHz.
+    - Other shapes (0.3 mm line, 0.1 + 0.2 mm of eps_r 3, lines of 3 and 5 mm, |S11| (linear) at the line's own Z0, up to 10 / 20 / 30 GHz): plain 0.002 / 0.002 / 0.002, second plane cleared under the line 0.004 / 0.003 / 0.007,
+      one gap twice as wide 0.001 / 0.003 / 0.008, strap of no width 0.005 / 0.005 / 0.010; eeff of the two lengths within 0.3 %. Openings of other planes are cut and continued like the port's own.
+    - Time: two small dense models at three frequencies per kind of port, about 10 s here (N 733 and 1171), once per Solver as long as the highest frequency does not rise.
 
 
 ## Validation baseline (keep these numbers when changing things)

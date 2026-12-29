@@ -191,3 +191,70 @@ def test_values_viewer_and_errors(tmp_path):
     lay.add_slot_port("P9", (5 * mm, 5 * mm), (5 * mm, 6 * mm), "L1")
     with pytest.raises(ValueError, match="does not cross"):
         Solver(lay.mesh(0.3 * mm, **cells), st, verbose=False)
+
+
+def _step(turn=0.0, deembed=True, bend=False, fence=True):
+    """7 mm GCPW with 2 mm of a 0.25 mm line in the middle, slot ports at both ends, turned by `turn` degrees."""
+    from shapely import affinity
+    from shapely.ops import unary_union
+
+    L, c, s = 7 * mm, np.cos(np.radians(turn)), np.sin(np.radians(turn))
+    at = lambda x, y: (c * x - s * y, s * x + c * y)  # noqa: E731
+    line = unary_union([box(-L / 2, -W / 2, -mm, W / 2), box(-mm, -0.125 * mm, mm, 0.125 * mm), box(mm, -W / 2, L / 2, W / 2)])
+    if bend:
+        line = line.union(box(-L / 2 + 0.3 * mm, 0, -L / 2 + 0.6 * mm, W / 2 + 0.1 * mm))
+    lay = Layout()
+    void = box(-L / 2 - G, -W / 2 - G, L / 2 + G, W / 2 + G).difference(line)
+    lay.add_aperture("L1", affinity.rotate(void, turn, origin=(0, 0)))
+    for y in (-YF, YF) if fence else ():
+        for x in np.arange(-4.5, 4.6) * mm:
+            lay.add_via(*at(x, y), drill=0.3 * mm, pad=0.5 * mm, top="L1", bottom="gnd")
+    for n, e in (("P1", -1), ("P2", 1)):
+        lay.add_slot_port(n, at(e * (L / 2 + G + 0.05 * mm), 0), at(e * (L / 2 - 0.05 * mm), 0), "L1", width=0.3 * mm, deembed=deembed)
+    return lay, Stackup([Dielectric(H, ER, 0.002), Dielectric(0.01 * mm, 1.0)], metals={}, top="air", planes={"L1": 1})
+
+
+@pytest.mark.parametrize("turn", [0.0, 30.0])
+def test_deembedded_slot_ports_vs_feeds(turn):
+    """Decision 94. Reference: the same line and pour as meshed copper (N 10 796) with GCPW feed ports, 50 ohm. As drawn the
+    ports leave |dS| 0.08 / 0.23 / 0.55 (linear) at 3 / 10 / 20 GHz."""
+    S = _solve(*_step(turn), [3.0, 10.0, 20.0])
+    db, deg = 20 * np.log10(np.abs(S[:, 0, 0])), np.degrees(np.angle(S[:, 1, 0]))
+    assert np.abs(db - [-24.89, -11.59, -6.83]).max() < 0.3
+    assert np.abs(deg - [-42.6, -142.8, 79.2]).max() < 1.5
+    assert (np.abs(S) ** 2).sum(1).max() < 1
+
+
+def test_deembedded_line_is_matched():
+    """4 mm of plain line: |S11| below -40 dB at its own Z0 up to 20 GHz, eeff from one length as from two."""
+    f = np.array([1.0, 10.0, 20.0])
+    lay, st = _line(4 * mm)
+    for p in lay.internal_ports:
+        p["deembed"] = True
+    s = Solver(lay.mesh(0.2 * mm, edge_cell=0.04 * mm, kind="tri"), st, verbose=False)
+    r = s.sweep(f * GHz, interp=None)
+    S = r.renormalize(47.3)
+    assert np.abs(S[:, 0, 0]).max() < 0.01
+    ee = (np.unwrap(-np.angle(S[:, 1, 0])) * 299792458.0 / (2 * np.pi * f * GHz * 4 * mm)) ** 2
+    assert np.abs(ee / [2.715, 2.723, 2.750] - 1).max() < 0.004
+    z, y = s._slot_port(0, 1 * GHz)
+    assert z.imag / (2 * np.pi * GHz) == pytest.approx(166e-12, rel=0.02) and y.imag / (2 * np.pi * GHz) == pytest.approx(13.2e-15, rel=0.03)
+
+
+def test_what_cannot_be_deembedded():
+    cells = dict(max_cell=0.3 * mm, edge_cell=0.06 * mm, kind="tri")
+    for kw, text in ((dict(bend=True), "not straight"), (dict(fence=False), "no row of vias"), (dict(deembed=4 * mm), "not straight")):
+        lay, st = _step(**kw)
+        if not lay.vias:
+            lay.add_via(4 * mm, 3 * mm, top="L1", bottom="gnd")
+        with pytest.raises(ValueError, match=text):
+            Solver(lay.mesh(**cells), st, verbose=False).sweep([3 * GHz])
+    lay, st = _step()
+    lay.internal_ports = []
+    lay.add_slot_port("side", (-2 * mm, -W / 2 - G - 0.05 * mm), (-2 * mm, -W / 2 + 0.05 * mm), "L1", deembed=True)
+    with pytest.raises(ValueError, match="cannot be de-embedded"):
+        Solver(lay.mesh(**cells), st, verbose=False).sweep([3 * GHz])
+    lay, st = _step()
+    lay.add_via(-3 * mm, 0, drill=0.2 * mm, pad=0.25 * mm, top="L1", bottom="gnd")
+    with pytest.raises(ValueError, match="via on the line"):
+        Solver(lay.mesh(**cells), st, verbose=False).sweep([3 * GHz])

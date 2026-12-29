@@ -1089,6 +1089,7 @@ class Solver:
         self._adaptive = False  # in an adaptive sweep
         self._steady, self._misfit, self._line_refs = False, {}, None  # frequency -> misfit of the line wave per port; line data for _steady_lines
         self._box_plan = None  # BoxInterp of the adaptive sweep going on
+        self._slot_cal, self._fmax = None, 0.0  # de-embedding of slot ports (slotcal.py), highest frequency of the sweep
         self._gap_c = None  # capacitance of the box ports' gaps, on first use
         self.z0_fixed = None if z0 is None else np.asarray(z0, float)
         # vias between planes and openings may lie beside all copper
@@ -1590,7 +1591,8 @@ class Solver:
         return np.array([len(freqs), float(np.sum(freqs)), float(m.n_unknowns), float(np.sum(m.nodes)),
                          float(np.sum(m.nodes ** 2)), float(len(m.tris)),
                          float(sum(zlib.crc32(str(v).encode()) % 1000003 for v in sorted((values or {}).items())))]
-                        + [float(p) for pq in self.pairs for p in pq])
+                        + [float(p) for pq in self.pairs for p in pq]
+                        + [float(k) + float(p["deembed"]) for k, p in enumerate(self.iports) if p["kind"] == "slot" and p.get("deembed")])
 
     def sweep(self, freqs, keep_currents=False, interp="auto", values=None, checkpoint=None, wait_memory=None,
               smooth_ports=False, adaptive=None, start=7, max_points=None):
@@ -1619,6 +1621,9 @@ class Solver:
         import os
 
         freqs = np.atleast_1d(np.asarray(freqs, float))
+        self._fmax = float(freqs.max(initial=0.0))
+        if any(p.get("deembed") and p["kind"] == "slot" for p in self.iports):
+            self._slot_calibration()  # a port that cannot be de-embedded is refused before the first solve
         if adaptive and len(np.unique(freqs)) > 7:
             return self._adaptive_sweep(freqs, 1e-3 if adaptive is True else float(adaptive), start, max_points, keep_currents,
                                         values, checkpoint, wait_memory, interp)
@@ -2033,6 +2038,12 @@ class Solver:
                 # a / sqrt(z) = I_s / 2, -b / sqrt(z) = I_s / 2 - V / z
                 Acoef[npt + k] = Vs[k] / 2
                 Bcoef[npt + k] = Vs[k] / 2 + gap_currents[k] / zi[k]
+                zy = self._slot_port(k, f)
+                if zy is not None:  # behind the strap's inductance and the open end's capacitance (decision 94)
+                    v, i = -gap_currents[k], Vs[k] + gap_currents[k] / zi[k]
+                    v = v - zy[0] * i
+                    i = i - zy[1] * v
+                    Acoef[npt + k], Bcoef[npt + k] = (i + v / zi[k]) / 2, (i - v / zi[k]) / 2
             zl[npt:] = zi
         SI = -Bcoef @ np.linalg.inv(Acoef)  # S for current-normalized waves
         if npt and self.z0_fixed is None:
@@ -2044,6 +2055,17 @@ class Solver:
         zr[npt:] = zi
         d = np.sqrt(zr)
         return d[:, None] * SI / d[None, :], zr, gam, zl, res, Acoef
+
+    def _slot_port(self, k, f):
+        """(Z, Y) to be taken off internal port k at f (slotcal.py), or None."""
+        return self._slot_calibration()(self, k, f)
+
+    def _slot_calibration(self):
+        if self._slot_cal is None:
+            from .slotcal import SlotCalibration
+
+            self._slot_cal = SlotCalibration(self)
+        return self._slot_cal
 
     def _gap_capacitance(self):
         """Capacitance matrix [F] of the internal ports' gaps, to be taken off: box ports (box.port_capacitances), 0 for the others."""

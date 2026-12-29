@@ -4,6 +4,8 @@
 
 - **New: copper inside a plane opening** (decision 91). An outer-layer ground pour can be a plane (`planes=`, with a thin air layer on it) with its clearances as openings; lines and pads left in them are not meshed at all. `lay.add_slot_port(name, a, b, plane)`
   and `lay.add_slot_lumped(name, a, b, plane, value)` put ports and R / L / C across the opening. 4 mm coplanar line: 1171 instead of 5685 unknowns, same S within 0.01 (linear) up to 11 GHz, Z0 within 0.5 % of a 2-D solver. Such lines have no feed ports yet.
+- **New: slot ports de-embedded** (decision 94): `lay.add_slot_port(..., deembed=True)` at the end of a straight line takes off the strap's inductance and the open end's capacitance (0.17 nH, 13 fF for a 0.56 mm line), S refers to the end of the line.
+  Stepped line against meshed copper with feed ports, largest |dS| (linear) at 3 / 10 / 20 GHz: 0.075 / 0.23 / 0.55 -> 0.003 / 0.001 / 0.014. Off by default.
 - **Results change: the oscillation screen searches wider** (`mom25d.oscillation`): as far as the coupling formulas can still close a loop instead of 15 mm (lines) and 40 mm (vias), lines into upstream vias, signal vias beside the chain. A board can show more
   loops, and worse ones. New: `extra_victims` for other copper, a coverage section in the report, a red circle round the worst loop in the viewer. As before: `"auto_range": false, "victim_vias": false` (lines into vias still count). [Engine/docs/oscillation.md](Engine/docs/oscillation.md).
 - **Fixed: iterative solvers with plane openings, "GMRES did not converge" or up to 40 times more iterations**, worst below 10 GHz. Only in `main` of 2026-12-29: weak couplings of the openings were left out of the preconditioner to save memory.

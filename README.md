@@ -182,12 +182,15 @@ lay.add_via(2*mm, 0, 0.3*mm, top="top", bottom="gnd", connect=("L2",))  # ground
   ```python
   st = Stackup([Dielectric(0.254*mm, 3.66, 0.002), Dielectric(0.01*mm, 1.0)], metals={}, planes={"L1": 1})
   lay.add_aperture("L1", clearance.difference(line))                     # shapely geometry [m]
-  lay.add_slot_port("P1", on_pour, on_line, "L1", width=0.3*mm)          # points (x, y) [m] on the copper on both sides
+  lay.add_slot_port("P1", on_pour, on_line, "L1", width=0.3*mm, deembed=True)   # points (x, y) [m] on the copper on both sides
   lay.add_slot_lumped("R1", on_line_2, on_pour_2, "L1", "R 50", width=0.3*mm)
   mesh = lay.mesh(0.2*mm, edge_cell=0.04*mm, kind="tri")
   ```
 
-  The pour is then infinite. Such lines have no feed (wave) ports yet.
+  The pour is then infinite. Such lines have no feed (wave) ports yet. A slot port adds its strap's inductance and the capacitance
+  of the line's open end to S (0.17 nH and 13 fF for the line above); at the end of a straight line `deembed=True` takes both off with
+  two auxiliary lines cut from the layout (`slotcal.py`), and S refers to the end of the line. Against the same line in
+  meshed copper with feed ports: largest |dS| (linear) at 10 / 20 GHz 0.23 / 0.55 without, 0.001 / 0.014 with it.
 - **Antipads (experimental):** `add_via(..., antipad=0.7*mm)` models the
   clearance hole where a via passes a plane (`antipad.py`). The via is
   split at the plane; the hole is closed and carries an axisymmetric
