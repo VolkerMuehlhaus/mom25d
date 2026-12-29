@@ -105,7 +105,7 @@ Bare module names are in `Engine/mom25d/`.
 | `analytic.py` | Hammerstad-Jensen / Kirschning-Jansen / open-end formulas (reference + initial β guess) |
 | `dxf.py` | DXF import (ezdxf): closed polylines with bulges + circles per layer in metres, keyhole-slit cleanup, `outline` (closes seams between touching outline pieces), `split_by_vias` (signal vs stitched ground copper), `header_units` (report only) |
 | `Engine/tests/test_dxf.py` | synthetic DXF (header cm, data mm): bulge arc area, keyhole -> interior ring, signal/ground split, outline seam (~3 s) |
-| `box.py` | shielding box: `BoxTable` (smooth part of the periodic kernel), `BoxedGreens` (wraps the open kernels; via TEM and image terms, line voltage), `add_box_terms` (fill, with `_fast.box_vals`) |
+| `box.py` | shielding box: `BoxTable` (smooth part of the periodic kernel), `BoxedGreens` (wraps the open kernels; via TEM and image terms, line voltage, calibration of wall ports), `add_box_terms` (fill, with `_fast.box_vals`) |
 | `leakage.py` + `templates/leakage.html` | parallel-plate cavity leakage: `cavity_leakage` (per closed section: TEM power per via P_a = 1/2 Re(I_a* Z_TEM I), total, angular pattern, cavity voltage map), `leakage_case` / `leakage_view` (self-contained dark page: map + per-via table + polar + power budget). Lossless transition without stitching: cavity 93-97 % of 1-|S|^2 (rest = top radiation); resolution ~0.1 % P_inc per via (J0(ka) self term). Model: `Models/plane_transition/analysis/leakage_map.py` |
 | `adaptive.py` | `adaptive`, `RationalFit`: adaptive frequency sweep (`sweep(adaptive=True)`, decision 46); tests `Engine/tests/test_adaptive.py` |
 | `portfit.py` | line data of the ports smooth over frequency (`sweep(smooth_ports=True)`, decision 47) |
@@ -1253,6 +1253,14 @@ Units are SI (metres, Hz); `mm`, `GHz` helpers exported. Time convention e^{jωt
     - Not done: feed (wave) ports on island lines (use slot ports and reference lines, or qs2d Z0), multi-terminal
       components on slot paths, FFT / H-matrix solver and grid mesh for models without any meshed copper (dense, `kind="tri"`), the slot field
       for `line_voltage`.
+92. **Neighbouring box-wall ports calibrated together** (2026-12-29; `box.port_capacitances`, `NEIGHBOURS` = 3, test `test_neighbouring_box_ports_calibrated_together`). Decision 77 with n lines instead of one: T1 T2^-1 T1 = [[1, 0], [2 Y, 1]] with Y n x n, C symmetric.
+    - Two 1.08 mm striplines between planes 1 mm apart (exact Z0 known), gap 0.12 / 0.3 / 0.6 / 1.0 / 1.5 mm: mutual 1.48 / 1.08 / 0.57 / 0.21 / 0.05 fF beside 52 fF. Odd-mode Z0 +1.01 / +0.58 / +0.28 / +0.12 / +0.05 % one by one,
+      +0.29 / +0.11 / +0.05 / +0.04 / +0.03 % together; largest |dS| at 20 GHz 0.013 -> 0.003 at 0.12 mm.
+    - Ports are grouped on one wall, across levels too, up to 3 distances to the nearest plane. The series inductance the method also gives is 0.0-0.3 pH: left out.
+93. **Port voltage in a box compiled** (2026-12-29; `_fast.box_line_matrix`, `Solver.line_voltage(q=None)`, test `test_line_voltage_in_a_box_compiled`). Rules of decision 73 for the direct term and the three nearest images, the rest from the table at the same
+    points; before, 7 points for every pair and numpy. `boxinterp` asks for the matrix itself instead of the voltages of a unit matrix of charges. Notch filter in a closed box, N 2417, 301 points: 41 -> 22 s; |dS| 3e-6.
+    - Checked at the same time (closed box 9.6 x 9.4 x 5.25 mm, two stitched 4 mm GCPW lines, gap ports): couplings of -51 to -69 dB within 1.5 dB of Palace from 5 to 25 GHz. With an open top the box is an endless chimney here (Palace with a lossy chimney: within 1.3 dB, 3 dB at one null of -70 dB);
+      Sonnet and an absorbing face end it at 5 mm. That alone moves the near end coupling by up to 6 dB.
 
 
 ## Validation baseline (keep these numbers when changing things)

@@ -292,7 +292,7 @@ lay.add_box_port("1", (0, 21*mm), 1.5*mm, layer="C2")    # delta gap between a w
   with its closed-form singularity; D is a smooth 2-D table from a spectrally filtered mode sum (at 29 GHz, 12 x 9 mm:
   0.6 s per level pair). Box resonances are in the solution.
 - Box-wall ports are de-embedded: the gap's mesh-dependent shunt capacitance (0.1 pF for a 2 mm strip in a 2 mm high air box) is found from
-  two auxiliary lines and taken off (`deembed=False` leaves it in). The gaps of neighbouring ports are taken as uncoupled.
+  two auxiliary lines and taken off (`deembed=False` leaves it in), for ports side by side on a wall together with the coupling of their gaps.
 - Dense solver only; no antipads, plane openings or thick metal; needs numba.
 - Sweeps of a closed box (`top="pec"`) without inner planes: the matrix is filled at a few frequencies and interpolated between them
   with the box resonances taken out (`boxinterp.py`, decisions 65 and 83). The error is worked out beforehand from the kernels; frequencies where it would

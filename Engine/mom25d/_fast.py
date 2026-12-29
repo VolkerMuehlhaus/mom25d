@@ -362,6 +362,21 @@ if ENABLED:
                 v += w * C[i, j, 1]
         return a, v
 
+    @nb.njit(cache=True, inline="always")
+    def _box1(C, h, X, Y, comp):
+        """Component comp of the box correction table (box.BoxTable) at |X|, |Y|."""
+        tx, ty = abs(X) / h, abs(Y) / h
+        ix, iy = int(tx), int(ty)
+        f, e = tx - ix, ty - iy
+        g, d = 1 - f, 1 - e
+        wx = (g * g * g / 6, 2 / 3 - f * f * (1 - 0.5 * f), 2 / 3 - g * g * (1 - 0.5 * g), f * f * f / 6)
+        wy = (d * d * d / 6, 2 / 3 - e * e * (1 - 0.5 * e), 2 / 3 - d * d * (1 - 0.5 * d), e * e * e / 6)
+        v = 0j
+        for p in range(4):
+            for q in range(4):
+                v += wx[p] * wy[q] * C[abs(ix - 1 + p), abs(iy - 1 + q), comp]
+        return v
+
     @nb.njit(parallel=True, cache=True)
     def box_component(C, h, X, Y, comp):
         """Component comp of the box correction table (box.BoxTable) at the points |X|, |Y| (1-D)."""
@@ -466,6 +481,52 @@ if ENABLED:
                 for e in range(E):
                     row[e] += k * q[t, e]
             out[m] = row
+        return out
+
+    @nb.njit(parallel=True, cache=True)
+    def box_line_matrix(pts, V, cen, area, size, x, c, cW, dz, near, far, q7, w7, q3, w3, C, h, a, b):
+        """Int K_W over every triangle at pts, (M, Nt), in a shielding box: the open kernel by the rules of line_volts, the three
+        mirror images nearest to the point likewise, and the rest from the table C (box.BoxTable). Coordinates from the box corner."""
+        M, Nt = pts.shape[0], V.shape[0]
+        out = np.empty((M, Nt), np.complex128)
+        for m in nb.prange(M):
+            rx, ry = pts[m, 0], pts[m, 1]
+            Vm = np.empty((3, 2))
+            for t in range(Nt):
+                tot = 0j
+                for cl in range(4):
+                    sx = 1.0 if cl in (0, 2) else -1.0
+                    sy = 1.0 if cl in (0, 1) else -1.0
+                    ox = 2 * a if (sx < 0 and rx + cen[t, 0] > a) else 0.0
+                    oy = 2 * b if (sy < 0 and ry + cen[t, 1] > b) else 0.0
+                    sg = sx * sy
+                    for i in range(3):  # counter-clockwise, for the closed form
+                        ii = i if sg > 0 else 2 - i
+                        Vm[i, 0] = sx * V[t, ii, 0] + ox
+                        Vm[i, 1] = sy * V[t, ii, 1] + oy
+                    dx, dy = rx - (sx * cen[t, 0] + ox), ry - (sy * cen[t, 1] + oy)
+                    rel = np.sqrt(dx * dx + dy * dy + dz * dz) / size[t]
+                    L = 7 if rel < near else 3 if (rel < far or cl == 0) else 1
+                    k = 0j
+                    for l in range(L):
+                        if L == 7:
+                            b0, b1, b2, wl = q7[l, 0], q7[l, 1], q7[l, 2], w7[l]
+                        elif L == 3:
+                            b0, b1, b2, wl = q3[l, 0], q3[l, 1], q3[l, 2], w3[l]
+                        else:
+                            b0, b1, b2, wl = 1 / 3, 1 / 3, 1 / 3, 1.0
+                        ex = rx - b0 * Vm[0, 0] - b1 * Vm[1, 0] - b2 * Vm[2, 0]
+                        ey = ry - b0 * Vm[0, 1] - b1 * Vm[1, 1] - b2 * Vm[2, 1]
+                        R = np.sqrt(ex * ex + ey * ey)
+                        s = _spline1(x, c, R) + _box1(C, h, ex, ey, 2)
+                        if cW != 0 and rel >= near:
+                            s += cW / (FOUR_PI * np.sqrt(R * R + dz * dz))
+                        k += wl * s
+                    k *= area[t]
+                    if cW != 0 and rel < near:
+                        k += cW * _static(Vm, rx, ry, abs(dz))[0] / FOUR_PI
+                    tot += sg * k
+                out[m, t] = tot
         return out
 
     @nb.njit(parallel=True, cache=True)

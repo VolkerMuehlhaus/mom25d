@@ -106,6 +106,51 @@ def test_box_port_deembedding():
         assert s11.max() < 6e-3 if on else s11.max() > 0.2
 
 
+def test_neighbouring_box_ports_calibrated_together():
+    """Decision 92: coupled striplines from wall to wall against the exact even and odd mode; one port at a time leaves 1 % in Z0 (odd)."""
+    from scipy.special import ellipk
+
+    w, gap, L, f = 1.08, 0.12, 5.04 * mm, np.array([2.0, 20.0]) * GHz
+    st = Stackup([Dielectric(0.5 * mm, 1.0), Dielectric(0.5 * mm, 1.0)], {"m": 1}, "pec")
+    lay = Layout()
+    lay.add_box(0, 0, L, 10 * mm)
+    for i, y in enumerate((5 - (w + gap) / 2, 5 + (w + gap) / 2)):
+        lay.add_rect(0, (y - w / 2) * mm, L, (y + w / 2) * mm, layer="m")
+        for x in (0, L):
+            lay.add_box_port(f"{i} {x}", (x, y * mm), w * mm, "m")
+    s = Solver(lay.mesh(0.5 * mm, 0.1 * mm), st, verbose=False)
+    S = s.sweep(f, interp=None).S
+    C = s._gap_capacitance()
+    assert abs(C[0, 1]) == 0 and C[0, 2].real == pytest.approx(1.4e-15, rel=0.1) and np.allclose(C, C.T)
+    a, b = np.tanh(np.pi * w / 2), np.tanh(np.pi * (w + gap) / 2)
+    for sign, k in ((1, a * b), (-1, a / b)):
+        z = 29.9792458 * np.pi * ellipk(1 - k * k) / ellipk(k * k) / 50
+        th = 2 * np.pi * f * L / C0
+        D = 2 * np.cos(th) + 1j * (z + 1 / z) * np.sin(th)
+        assert np.abs(S[:, 0, 0] + sign * S[:, 0, 2] - 1j * (z - 1 / z) * np.sin(th) / D).max() < 5e-3
+        assert np.abs(S[:, 1, 0] + sign * S[:, 1, 2] - 2 / D).max() < 5e-3
+
+
+def test_line_voltage_in_a_box_compiled():
+    """The compiled matrix of the port voltages against the numpy rule (7 points everywhere)."""
+    lay = Layout()
+    lay.add_rect(-2 * mm, -0.3 * mm, 2 * mm, 0.3 * mm)
+    lay.add_box(-9 * mm, -3 * mm, 9 * mm, 4 * mm)
+    lay.add_port("1", (-2 * mm, 0), "-x", 0.6 * mm, 6 * mm)
+    lay.add_port("2", (2 * mm, 0), "+x", 0.6 * mm, 6 * mm)
+    s = Solver(lay.mesh(0.4 * mm, 0.08 * mm), Stackup([Dielectric(0.254 * mm, 3.66), Dielectric(3 * mm, 1.0)], {"top": 1}, "pec"), verbose=False)
+    g = BoxedGreens(s._open_greens(10 * GHz), s.box, s._box_reach)
+    q = np.random.default_rng(1).normal(size=(len(s.mesh.tris), 2)) + 0j
+    v, W = s.line_voltage(g, q, s.pm[0].vpts), s.line_voltage(g, None, s.pm[0].vpts)
+    assert np.allclose(W @ q, v, rtol=1e-12)
+    _fast.ENABLED = False
+    try:
+        ref = s.line_voltage(g, q, s.pm[0].vpts)
+    finally:
+        _fast.ENABLED = True
+    assert np.abs(v - ref).max() < 1e-5 * np.abs(ref).max()
+
+
 def test_cavity_resonances_seen_by_a_via_probe():
     """X11 of a small via probe in a closed air box goes through its poles at the TM_mn0 cavity frequencies."""
     a, b = 31.7 * mm, 10 * mm

@@ -494,8 +494,8 @@ class Layout:
         """Internal port between a box wall and the copper that reaches it: a delta gap along the copper's edge on
         the wall, centred at `at` (x, y) [m] and `width` wide. Voltage copper -> wall, port current flowing into
         the wall. S refers to the wall. The gap's own capacitance (50 fF for a 0.55 mm line on 0.254 mm of eps_r 3.66; it
-        grows as the mesh gets finer) is found from two straight lines of this width and taken off (box.port_capacitance,
-        decision 77); deembed=False leaves it in."""
+        grows as the mesh gets finer) is found from two straight lines of this width and taken off, for ports side by
+        side on one wall as a matrix (box.port_capacitances, decisions 77 and 92); deembed=False leaves it in."""
         if self.box is None:
             raise ValueError("add_box_port needs a box (Layout.add_box)")
         names = [q.name for q in self.lumped] + [q.name for q in self.ports] + [q["name"] for q in self.internal_ports]

@@ -283,7 +283,7 @@ class BoxInterp:
         K = P.T @ (P.T @ (0.5 * (IV + IV.T))).T
         del IV
         K = 0.5 * (K + K.T)
-        W = [s.line_voltage(g, np.eye(nt), pm.vpts, p.layer) for pm, p in zip(s.pm, s.ports)]
+        W = [s.line_voltage(g, None, pm.vpts, p.layer) for pm, p in zip(s.pm, s.ports)]
         W = np.concatenate(W) if W else np.zeros((0, nt), complex)
         M = None
         if floor:

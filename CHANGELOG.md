@@ -8,6 +8,9 @@
   loops, and worse ones. New: `extra_victims` for other copper, a coverage section in the report, a red circle round the worst loop in the viewer. As before: `"auto_range": false, "victim_vias": false` (lines into vias still count). [Engine/docs/oscillation.md](Engine/docs/oscillation.md).
 - **Fixed: iterative solvers with plane openings, "GMRES did not converge" or up to 40 times more iterations**, worst below 10 GHz. Only in `main` of 2026-12-29: weak couplings of the openings were left out of the preconditioner to save memory.
   Now only above 6000 unknowns in the openings, and they are put back where GMRES needs them (low frequencies). Results that were obtained are right: the solution is checked against the full operator.
+- **Results change: neighbouring box-wall ports are de-embedded together** (decision 92). The coupling between their gaps stayed in S: odd-mode Z0 of two striplines 0.12 mm apart 1.0 % high whatever the mesh, now 0.3 %; |S| off by up to
+  0.013 at 20 GHz, now 0.003 (linear). Ports more than 3 distances to the nearest plane apart: as before.
+- **Closed boxes with feed ports faster** (decision 93): the port voltage is compiled there too. Notch filter in a box, N 2417, 301 points: 41 -> 22 s, S the same within 4e-6.
 - Fixed: a normal `pip install` (not `-e`) left out `mom25d.rfpcb`.
 - `sweep()` refuses ports that all have `z0_from="reciprocity"` before the first solve, not after it.
 - **New: via ports at any solid plane** (decision 86), e.g. a top ground: `lay.add_via_port("OUT1", via)` for a via that ends on a plane declared with `add_plane`, `at=` if both ends are on planes. Before: the ground plane only.

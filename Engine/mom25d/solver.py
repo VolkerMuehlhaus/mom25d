@@ -1458,7 +1458,7 @@ class Solver:
     def line_voltage(self, greens, q, pts, layer="top"):
         """Voltage to the plane below (ground or an inner plane) at in-plane
         points of a metal layer from the triangle charges q (Nt, Nexc) of
-        all layers."""
+        all layers. In a box q may be None: the matrix (points, Nt) that gives the voltages of any q."""
         m = self.mesh
         li = m.layer_names.index(layer)
         out = 0.0
@@ -1479,6 +1479,19 @@ class Solver:
                 out = out + _fast.line_volts(np.ascontiguousarray(pts, float), V, m.centroid[on], m.area[on], size, np.ascontiguousarray(q[on], complex),
                                              np.ascontiguousarray(pr._splw.x, float), np.ascontiguousarray(pr._splw.c, complex), complex(pr.cW), float(pr.dz),
                                              self.LV_NEAR, self.LV_FAR, TRI7_BARY, TRI7_W, TRI3_BARY, TRI3_W) / EPS0
+                continue
+            if _fast.ENABLED:
+                o, tab = np.array(self.box[:2]), greens.table(li, ls)
+                K = _fast.box_line_matrix(np.ascontiguousarray(pts - o, float), V - o, m.centroid[on] - o, m.area[on], size,
+                                          np.ascontiguousarray(pr._splw.x, float), np.ascontiguousarray(pr._splw.c, complex), complex(pr.cW),
+                                          float(pr.dz), self.LV_NEAR, self.LV_FAR, TRI7_BARY, TRI7_W, TRI3_BARY, TRI3_W, tab.c, tab.h,
+                                          greens.a, greens.b) / EPS0
+                if q is None:
+                    if np.isscalar(out):
+                        out = np.zeros((len(pts), len(m.tris)), complex)
+                    out[:, on] = K
+                else:
+                    out = out + K @ q[on]
                 continue
             dist = np.linalg.norm(pts[None] - m.centroid[on][:, None], axis=-1)  # (Nt,M)
             rel = np.sqrt(dist**2 + pr.dz**2) / size[:, None]
@@ -1504,7 +1517,7 @@ class Solver:
             if self.box is not None:
                 qp, qw = quad_points(V, TRI7_BARY), TRI7_W[None, :] * m.area[on][:, None]
                 K0W = K0W + np.einsum("qlm,ql->qm", greens.line_voltage_kernel(li, ls, pts, qp), qw)
-            out = out + (K0W.T @ q[on]) / EPS0
+            out = out + (K0W.T @ (np.eye(len(m.tris)) if q is None else q)[on]) / EPS0
         return out
 
     def current_density(self, x):
@@ -2011,8 +2024,8 @@ class Solver:
             Vs = np.zeros((ni, n))
             Vs[:, npt:] = np.eye(ni)
             V = Vs - zi[:, None] * gap_currents
-            # without the current through the capacitance of a box port's gap (decision 77)
-            cur = gap_currents - 2j * np.pi * f * self._gap_capacitance()[:, None] * V
+            # without the current through the capacitance of a box port's gap (decisions 77, 92)
+            cur = gap_currents - 2j * np.pi * f * self._gap_capacitance() @ V
             Acoef[npt:] = (V + zi[:, None] * cur) / (2 * zi[:, None])  # current-normalized: a / sqrt(z)
             Bcoef[npt:] = -(V - zi[:, None] * cur) / (2 * zi[:, None])  # -b / sqrt(z)
             for k in [k for k, ip in enumerate(self.iports) if ip["kind"] == "slot"]:
@@ -2033,12 +2046,11 @@ class Solver:
         return d[:, None] * SI / d[None, :], zr, gam, zl, res, Acoef
 
     def _gap_capacitance(self):
-        """[F] of every internal port's gap, to be taken off: box ports (box.port_capacitance), 0 for the others."""
+        """Capacitance matrix [F] of the internal ports' gaps, to be taken off: box ports (box.port_capacitances), 0 for the others."""
         if self._gap_c is None:
-            from .box import port_capacitance
+            from .box import port_capacitances
 
-            self._gap_c = np.array([port_capacitance(self, ip) if ip["kind"] == "box" and ip.get("deembed") else 0.0
-                                    for ip in self.iports], complex)
+            self._gap_c = port_capacitances(self, self.iports)
         return self._gap_c
 
     def _anchor_z0(self, SI, zfeed, zi, prior=1e-4):
