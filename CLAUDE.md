@@ -119,6 +119,7 @@ Bare module names are in `Engine/mom25d/`.
 | `Engine/tests/test_fields.py` | kernels vs images / interface conditions, -Int E_z = line voltage, ground return current = -strip current, viewers write (~15 s) |
 | `Engine/tests/test_thick.py` | thick metal: twin mesh / walls, thick microstrip vs 2D FD, H-matrix == dense, per-sheet loss (~30 s) |
 | `Engine/tests/test_port_options.py` | struve nan repair, `Port(z0_from="reciprocity")`, `Solver(z0_recip_min=)`, current-only fit (`v_weight=0`) on an inverted strip over a dummy ground (~7 s) |
+| `skeleton/` (+ `Engine/docs/skeleton.md`, `tests/test_skeleton.py`, `Engine/tools/skeleton_bench.py`) | fast direct solver for chips (decision 90): `structure.py` (chip -> mesh), `chipmesh.py` (`Mesh` with via currents centred on the via axis), `quadmesh.py` + `ladders.py` + `groundmesh.py` + `delaunay.py` (quadrilateral mesher), `cells.py`, `tables.py` (Green's functions, images), `tree.py` (plan), `kernels.py` + `linalg.py` + `nearpairs.py` (compiled loops), `correction.py` (residual, third order), `threads.py` (one BLAS thread per worker), `sweep.py` (adaptive sweep), `solver.py` (`SkeletonSolver`) |
 | `odb.py` | ODB++ reader (features, symbols, surfaces, EDA nets, matrix, drill-layer vias), `find_ports`, `layout_from_copper`, `stitched_pour` |
 | `Engine/tools/odb_import.py` | CLI: window + nets from ODB++ -> preview / sweep / .sNp (`--list-nets`, `--preview`) |
 | `Models/*/geometry/*.py` | notch_filter, lpf (stepped-impedance, textbook sections), gcpw_pour, via_transition, plane_transition: `layout()` + `substrate()` / `stackup()` |
@@ -128,6 +129,8 @@ Bare module names are in `Engine/mom25d/`.
 | `Engine/tests/test_odb.py` | synthetic inch-unit ODB++ tree (incl. out-of-order surface hole) + solve |
 | `Engine/tests/test_multilayer.py` | layered kernels vs slab / images, split substrate, stripline vs Cohn, via segments, top->inner transition vs openEMS (~45 s) |
 | `Engine/tests/data/ref_multilayer_openems.py` | openEMS script for `transition_openems.txt` (~10 min) |
+| `Engine/tests/test_open_bottom.py` | no ground plane (decision 89): stack upside down, distant ground plane, meshed plane vs solid one, H-matrix / FFT vs dense, thick rough copper with dispersion, what is refused (~30 s) |
+| `Engine/tests/test_thin_layers.py` | stacks a few um thick: levels far apart beside a thin layer, number of wavenumbers at 1 GHz (~5 s) |
 | `Engine/tests/test_planes.py` | inner PEC planes: sections vs separate stacks, parallel-plate via impedance, top -> via through L2 -> stripline with / without stitching (~40 s) |
 | `Engine/tests/data/ref_plane_openems.py` | openEMS script for `plane_openems.txt` / `plane_stitch_openems.txt` (`SIM_DIR=` local tmp) |
 | `Engine/tests/test_trimesh.py` | tri mesh: angle bound, port cuts, exact area, through line, notch vs openEMS, 45-degree line length, shunt via vs openEMS (~45 s) |
@@ -1220,6 +1223,54 @@ Units are SI (metres, Hz); `mm`, `GHz` helpers exported. Time convention e^{jωt
       hole 0.30 mm: none 0.195, 12.4 deg -> 0.053, 3.5 deg (0.12 / 0.04 mm cells) -> 0.031, 1.7 deg (0.08 / 0.02 mm); hole 0.24 mm: 0.276, 17.6 deg -> 0.067, 4.5 deg -> 0.046, 2.7 deg. Finer cells change nothing more, so 2-3 deg are left between the solvers.
     - Two board halves joined at their port holes (`network.connect`) against one model with the antipad: 0.17 -> 0.03 at 30 GHz (hole 0.3 mm), 0.06 (0.5 mm). Upside-down board within 1e-7; dense, H-matrix, FFT within 2e-4.
     - Not modelled: what is behind the plane. Not in a shielding box.
+88. **Via ports between two metal levels** (2026-12-29; `Layout.add_via_port(name, via, at=)`, tests `test_via_port_between_metal_levels`, `test_via_port_at_thick_metal`). For a chip whose ground is a plane in a lower metal. `at` may now
+    also be a metal level the via ends on (default without a plane at either end: the via's `bottom`). Same port vector as decision 86, on the segment that ends there; at the upper end the same gap with the voltage counted the other way (S to 1e-9).
+    - Thick metal: with the twin sheet towards the via, the last segment runs between the two sheets of one conductor and a gap in it is shorted by the side walls. The port then takes the segment that ends on the twin.
+    - No `hole=` there: the opening in a metal level is meshed copper, its capacitance is in the model anyway.
+89. **Stacks without a ground plane** (2026-12-29, `Stackup(bottom="air")`, tests `test_open_bottom.py`). The transmission lines end in the admittance
+    of air at z = 0 instead of a short (`LayeredGreens._tl`), the full-wave vias in i = -w / u0 (`SectionKernels._solve`).
+    - No image below: `via_sections` returns -inf as the bottom of the section, `via_impedance` and `wall_impedance` leave the image out. New code that takes a height from `via_sections` must allow for it. `Stackup.at` and
+      `section_stack` hand `bottom` on: every other place that builds a Stackup from a Stackup has to as well.
+    - Strong checks, use them after changes: the stack upside down gives the same S (3e-10 at 1 GHz, 3e-11 at 60 GHz with full-wave vias; below 1e-6 with thick rough copper and causal dispersion), and a ground plane 5 mm below
+      changes S by 1e-4 (60 GHz, 100 um between the levels). FFT and H-matrix against dense: 5e-6 / 1e-5 at 60 GHz, 3e-8 / 1.5e-4 at 1 GHz.
+    - Refused: feed-line ports (their voltage is taken to a plane), vias and via-port holes to "gnd", planes, a cover, field maps, a shielding box.
+90. **Fast direct solver for chips** (2026-12-24, `skeleton/`). Unknowns are branch currents, potentials and charges (complex symmetric matrix),
+    eliminated over a binary tree in which every box keeps only the unknowns that the distant outside needs. What made it fast and accurate:
+    - A loose tree (tol 3e-3) plus the residual of the full matrix. By symmetry the residual gives Y to third order in the error of the tree. A tight
+      tree without it costs 5 times more for the same accuracy.
+    - The selection must see the sheet impedance (`tree.SHEET_FREQ`). Without it the resistance of coils at low frequencies was off by up to 30 %
+      while S hardly showed it.
+    - Potentials of a conductor piece are carried as one common value plus differences. That keeps exact zeros and makes single precision sufficient
+      down to 10 MHz.
+    - The witness ring must be wide enough for the longest cells (narrow edge cells up to 30 um long).
+    - A mesh without hanging nodes and slivers matters more than fewer unknowns: a block-structured mesher separated conductors at oblique edges
+      without any message.
+    - Conductors wider than `cell` need two cells between their edge cells: with one, a coil of 12 um wide metal had 27 % too much resistance at 9 GHz,
+      because the eddy currents driven by the other turns had no room.
+    - Barrels that join the sheets of a metal stand anywhere in the cells. Their current must enter with its centre on the axis (`ChipMesh`): spread
+      evenly over the triangle that they hit it cost 3 % of the inductance of a line with four sheets, now 0.1 %.
+    - An interface or a ground plane close to a metal is an image close to the source. With cells 20 times longer than that distance the quadrature
+      missed its peak (C of a plate 1 um above ground 6 % off). Images closer than `cells.IMAGE_RANGE` of the cell length are therefore integrated in
+      closed form (`GreenTable.split`). For all near pairs this would cost 3 times the time and memory.
+    - Thin films between two metals: C is a small difference of large potentials. If the cells of the two metals do not coincide, the 7 points per
+      target triangle are too few (C off by up to 76 %). `Cells._film_pairs` divides such triangles up to four times. The sheets of one metal have the
+      same mesh, there the errors cancel.
+    - The sweep needs control points: interpolants of the same data can agree with each other and all be wrong. A sweep that stopped at the first
+      agreement missed weakly coupled resonances by up to 0.33 in S, now 0.011. It is not `adaptive.py` because it picks several frequencies at a time,
+      which are solved in parallel, and fits the whole matrix (Loewner) instead of a common denominator.
+    - Skeleton columns need a floor (`linalg.SHORTEST`), otherwise a long line with few unknowns per box loses digits in single precision (error up to
+      0.13 without a warning, now below 1e-6).
+    - Vias quasi-static (D53): `solve_dense(vias="full")` on two lines of `skeleton_bench.py` (300 um long, 9.5 um above ground) differs by
+      0.001 / 0.004 / 0.011 at 20 / 100 / 200 GHz. A stitched pair of lines like the one of D53 shows from where on it matters. Its coupling is within
+      1.5 dB of that with full-wave vias up to k h = 0.02, 4-8 dB off at 0.04, 15-17 dB at 0.1. `LONG_VIA` warns.
+    - Traps: numba does not notice changes in functions imported from another file, so delete `skeleton/__pycache__` after editing `linalg.py`; a
+      first call compiles for one to four minutes; the run that compiles is not bit-identical to later ones (1e-6 in Y), so tests must not compare
+      box sizes.
+    - **On the current solver** (2026-12-29): `Dielectric(f_ref=)`, `Stackup(roughness=)` and `add_via_port(at=)` reach it too (test `test_dispersion_roughness_and_port_ends`); before, dispersion was ignored, a rescaled
+      board got `bottom` as its roughness, and a port at the upper end of a via had the wrong sign. A new field of `Stackup` has to be passed on in `_scaled_stack`. A port's `hole=` is refused (antipad frill).
+    - Against the FFT and dense solvers of the same day, `skeleton_bench.py` lines, 8 threads of a laptop, 102 GHz, s per frequency skeleton / FFT / dense: 2 lines (N 1854) 0.04 / 3.2 / 1.8; 8 lines (N 6549) 0.32 / 19 / 17; 32 lines
+      (N 24 411) 2.5 / 312 / -, 3.8 against 28.9 GB (that FFT run nearly filled the memory). Sweep of 200 frequencies, 8 lines: 4.1 s, FFT with `adaptive=1e-3` 321 s; largest |dS| 1e-4 at 1 GHz, 3e-3 at 100 GHz, 8e-3 at 200 GHz.
+    - Not for boards although 3-4 times faster than the FFT there: line pair in a stitched pour, 20 / 60 mm, |dS| to full-wave vias 0.07 / 0.15 at 20 GHz.
 91. **Copper in a plane opening ("metal in void")** (2026-10-17, on the current code 2026-12-29, `mesh.Layout.add_slot_port` /
     `add_slot_lumped`, `mesh.Mesh.slot_vector`, `solver.Solver.SLOT_SIGN`; tests `tests/test_metal_in_void.py`).
     An outer-layer pour can be a plane (`planes=`, with a thin air layer above it: planes must be inner
@@ -1436,9 +1487,8 @@ reference cases (e.g. coupled lines) before trusting new features.
   print it need `method="dense"`).
 
 **Proposed 2026-10-05 (from the first DXF board model):**
-- `Stackup(bottom="air")`: an open bottom section (mirror of the top one),
-  so boards with microstrip on both outer layers need no dummy ground and
-  the lower outer layer's ports get a valid line voltage.
+- ~~`Stackup(bottom="air")`: an open bottom section~~ done 2026-12-29 (decision 89) for models with internal ports. Open: feed-line ports without
+  a ground plane, and planes together with an open bottom (boards with microstrip on both outer layers still need a dummy ground).
 - ~~Copper thickness~~ done 2026-10-05 (decision 30, two sheets + walls).
   Possible next: N sheets, a cheaper effective-width option (Hammerstad dW)
   for large boards.

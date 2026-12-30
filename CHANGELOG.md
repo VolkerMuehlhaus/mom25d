@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **New: `mom25d.skeleton`**, a fast direct solver for chip passives (decision 90). `Structure` describes a chip (dielectrics with conductivity, metals
+  of finite thickness as several sheets, via fields, ports between two metals or across a gap within one) and meshes it with quadrilaterals.
+  `SkeletonSolver` solves it by recursive skeletonization with a third-order correction from the residual of the full matrix, and sweeps
+  adaptively with an error estimate. It also takes a `Layout` with via ports. 32 parallel lines of thick metal over a meshed ground (22 161 unknowns) on
+  6 cores: 2.0 s per frequency (dense 258 s), 26 s for a sweep of 200 frequencies; S within 0.004 of the dense solver at 100 GHz, closer on finer
+  meshes. Vias are quasi-static, a warning tells when they are too long for that.
+  Extra `chip` (numba, shapely). Docs `Engine/docs/skeleton.md`, benchmark `Engine/tools/skeleton_bench.py`, example `Models/onchip_inductor`; tests
+  `test_skeleton.py`.
+- **New: `Stackup(bottom="air")`**, no ground plane below the stack (decision 89). The ground is then a meshed metal level like any other, as on a
+  chip with its ground plane in a lower metal. All solver methods, full-wave vias and thick metal. What needs the level "gnd" (feed-line ports,
+  vias to it, field maps, a shielding box) raises an error. Tests: `test_open_bottom.py`.
+- **New: via ports between two metal levels** (decision 88): `lay.add_via_port("P1", via)` for a via that ends on metal at both ends, `at=` chooses the end. On a chip the ground
+  is often a plane in a lower metal.
+- **Fix: `LayeredGreens` stopped with "`y` must contain only finite values"** for two metal levels far apart in a stack with a thin layer
+  (0.25-um layer, levels more than 11.8 um apart): exp(K dz) overflowed while the closed-form coefficient was read off.
+- Leaner tables of thin stacks at low frequencies: 62 000 wavenumbers for a 14-um stack with a 0.5-um layer, before 755 000 at 10 GHz (30 s) and ten
+  times as many at 1 GHz. Same kernels to 1e-9. Tests of both: `test_thin_layers.py`.
 - **New: copper inside a plane opening** (decision 91). An outer-layer ground pour can be a plane (`planes=`, with a thin air layer on it) with its clearances as openings; lines and pads left in them are not meshed at all. `lay.add_slot_port(name, a, b, plane)`
   and `lay.add_slot_lumped(name, a, b, plane, value)` put ports and R / L / C across the opening. 4 mm coplanar line: 1171 instead of 5685 unknowns, same S within 0.01 (linear) up to 11 GHz, Z0 within 0.5 % of a 2-D solver. Such lines have no feed ports yet.
 - **New: slot ports de-embedded** (decision 94): `lay.add_slot_port(..., deembed=True)` at the end of a straight line takes off the strap's inductance and the open end's capacitance (0.17 nH, 13 fF for a 0.56 mm line), S refers to the end of the line.
