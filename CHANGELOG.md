@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Fixed: a mesh with vias saved (pickled) by an earlier version failed to solve** (`KeyError: 'top_share'`).
 - **Fixed, results change with `sigma=`: copper loss of strips much lower** (decision 97). All current was on one face and the loss grew with finer edge cells: 0.3 mm microstrip on 0.1 mm, 18 um copper, R / Rs at 5 GHz 3682 / 4018 / 4435 1/m with
   edge cells of 0.04 / 0.02 / 0.01 mm (2-D: 2480), now 2670-2750 whatever the cells; other single strips 2-15 % above 2-D (before up to 100 %), stripline strips 6-14 %, grounded coplanar lines 0-12 %. Line Q, filter insertion loss and attenuation come out accordingly better. Ground planes, thick metal
   (`add_thickness`) and vias as before. `Solver.SHEET_LOSS = False` for the old values. Checkpoints of runs with `sigma` are not continued.

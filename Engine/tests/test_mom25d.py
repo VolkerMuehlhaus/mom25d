@@ -146,3 +146,23 @@ def test_ground_plane_loss_matches_direct_integral():
         Jg[i:i + 4000] = -(H / (2 * np.pi) / (d[..., 0] ** 2 + d[..., 1] ** 2 + H * H) ** 1.5) @ Kw
     p_direct = 0.5 * zs.real * np.sum(np.abs(Jg) ** 2) * dx * dx
     assert p_z == pytest.approx(p_direct, rel=2e-3)
+
+
+def test_mesh_saved_by_an_earlier_version():
+    """Via segments without the fields added for via current shares (a mesh pickled before them) solve as before."""
+    from mom25d import Dielectric, Stackup
+
+    lay, w = Layout(), 0.3 * mm
+    lay.add_rect(-2 * mm, -w / 2, 2 * mm, w / 2)
+    for n, x in (("1", -1), ("2", 1)):
+        lay.add_port(n, (x * 2 * mm, 0), "-x" if x < 0 else "+x", w, 5 * mm)
+    lay.add_via(0, 0, drill=0.2 * mm, pad=w)
+    m, st = lay.mesh(0.2 * mm, edge_cell=0.06 * mm, kind="tri"), Stackup([Dielectric(0.2 * mm, 3.0)], {"top": 1})
+
+    def solve():
+        return Solver(m, st, verbose=False, vias="quasi-static").sweep([5 * GHz], interp=None).S
+
+    ref = solve()
+    for g in m.via_segments:
+        g.pop("top_share"), g.pop("bottom_share")
+    assert np.abs(solve() - ref).max() < 1e-12

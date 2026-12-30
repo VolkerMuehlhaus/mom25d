@@ -436,11 +436,11 @@ class AssemblyGeometry:
                 ends = []
                 t = g["top_tris"]
                 if t is not None:  # None: the segment starts on a plane
-                    self.Dvia[self.pad_pos[t], k] += via_charge(g["top_share"], A[t])
+                    self.Dvia[self.pad_pos[t], k] += via_charge(g.get("top_share"), A[t])
                     ends.append((tl[t[0]], 1.0))
                 t = g["bottom_tris"]
                 if t is not None:
-                    self.Dvia[self.pad_pos[t], k] -= via_charge(g["bottom_share"], A[t])
+                    self.Dvia[self.pad_pos[t], k] -= via_charge(g.get("bottom_share"), A[t])
                     ends.append((tl[t[0]], -1.0))
                 self.via_ends.append(ends)
             if via_z is None:
@@ -1474,10 +1474,10 @@ class Solver:
         for k, g in enumerate(m.via_segments):
             t = g["top_tris"]
             if t is not None:
-                div[t] += np.multiply.outer(via_charge(g["top_share"], m.area[t]), x[m.n_basis + k])
+                div[t] += np.multiply.outer(via_charge(g.get("top_share"), m.area[t]), x[m.n_basis + k])
             t = g["bottom_tris"]
             if t is not None:
-                div[t] -= np.multiply.outer(via_charge(g["bottom_share"], m.area[t]), x[m.n_basis + k])
+                div[t] -= np.multiply.outer(via_charge(g.get("bottom_share"), m.area[t]), x[m.n_basis + k])
         return -div / (1j * omega)
 
     def via_currents(self, x):
