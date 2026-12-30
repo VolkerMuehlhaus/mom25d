@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The `triangle` package is no longer needed** (decision 99). Without it, `kind="tri"` meshes and the 3D viewers use a built-in mesher (`mesher.py`, needs
+  numba). With it installed, nothing changes. On the five sample boards the two meshers give S within 0.002 of each other. `MOM25D_MESHER=own` or
+  `=triangle` chooses by hand.
 - **Much faster with large plane openings** (decision 98; results unchanged). The openings' dense block is factorised on its own, on all threads, not as part of one sparse LU. One frequency, 7967 unknowns of which 6208 in the opening: 141 to 23 s and 5.6 to 3.3 GB at 10 GHz; 4911 / 3438: 18 to 10 s. The thinning of that block
   above 6000 unknowns, and the second try when GMRES stalled with it, are gone (`HOperator.PREC_AP_FULL` / `PREC_AP_DROP` / `PREC_AP_ITS` replaced by `PREC_AP_DENSE`).
 - **Fixed: a mesh with vias saved (pickled) by an earlier version failed to solve** (`KeyError: 'top_share'`).

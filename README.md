@@ -681,9 +681,12 @@ edge_cell, kind=...)`:
   edge-current singularity. Each cell is split into two triangles, with
   diagonals alternating in a checkerboard. Non-Manhattan copper becomes a
   staircase.
-- `kind="tri", min_angle=20, max_aspect=5` (needs `pip install triangle
-  shapely`): constrained Delaunay triangulation (Shewchuk's Triangle) of the
-  exact copper polygons.
+- `kind="tri", min_angle=20, max_aspect=5` (needs shapely, and the
+  `triangle` package or numba): constrained Delaunay triangulation of the
+  exact copper polygons, by Shewchuk's Triangle where `triangle` is installed
+  and otherwise by the built-in `mom25d/mesher.py` (compiled with numba, a few
+  seconds the first time). `MOM25D_MESHER=own` or `=triangle` chooses by hand;
+  the two meshes differ, S on the sample models by at most 0.002.
   - Port feed lines keep a structured strip in their own coordinates, so
     port cuts are still mesh edges -- and ports may point in **any
     direction** (`add_port(name, ref, 30.0, W, L)`: angle in degrees or a
@@ -837,9 +840,9 @@ delta-gap ports, ...). Read both before setting up a model.
 
 ## License
 
-BSD 3-Clause, see [LICENSE](LICENSE). The optional `triangle` package used by
-`kind="tri"` meshing (and the 3D viewers) is LGPL-3.0 and wraps Shewchuk's
-Triangle, which may not be used in commercial products without the author's
-permission; `mom25d.skeleton` does not need it. The openEMS reference scripts in
+BSD 3-Clause, see [LICENSE](LICENSE). The `triangle` package is optional: it is
+LGPL-3.0 and wraps Shewchuk's Triangle, which may not be used in commercial
+products without the author's permission. Without it, `kind="tri"` meshing and
+the 3D viewers use the built-in mesher. The openEMS reference scripts in
 `Engine/tests/data/` import openEMS / CSXCAD (GPL-3.0); the `mom25d` package
 itself does not.

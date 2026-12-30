@@ -59,8 +59,13 @@ def _tri_poly(poly, holes=(), dmax=None, cut=None):
     dmax: largest edge (refined, for interpolated colours). Every remaining
     piece is triangulated (an aperture may split the plane)."""
     import shapely
-    import triangle
     from shapely.geometry import Point
+
+    from . import mesher
+
+    own = mesher.backend() == "own"
+    if not own:
+        import triangle
 
     hp = [Point(xy).buffer(r, quad_segs=16) for xy, r in holes]
     g = poly.difference(shapely.union_all(hp)) if hp else poly
@@ -73,6 +78,8 @@ def _tri_poly(poly, holes=(), dmax=None, cut=None):
     for q in pieces:
         V, S = [], []
         for ring in [q.exterior, *q.interiors]:
+            if own and dmax:                  # the built-in mesher puts no points on the outline itself
+                ring = shapely.segmentize(ring, dmax)
             c = np.asarray(ring.coords)[:-1]
             n0 = len(V)
             V += c.tolist()
@@ -81,7 +88,10 @@ def _tri_poly(poly, holes=(), dmax=None, cut=None):
         d = dict(vertices=np.array(V), segments=np.array(S))
         if H:
             d["holes"] = np.array(H)
-        t = triangle.triangulate(d, f"pq30a{0.5 * dmax**2:.5f}Q" if dmax else "pQ")
+        if own:
+            t = mesher.triangulate(d, 25.0 if dmax else 0.0, 0.5 * dmax**2 if dmax else None)
+        else:
+            t = triangle.triangulate(d, f"pq30a{0.5 * dmax**2:.5f}Q" if dmax else "pQ")
         Tall.append(t["triangles"] + sum(len(v) for v in Vall))
         Vall.append(t["vertices"])
     return np.vstack(Vall), np.vstack(Tall)

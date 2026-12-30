@@ -117,7 +117,7 @@ def test_antipad_trend_vs_openems():
 def test_phase_of_one_via_vs_palace():
     """S21 phase at 15 GHz of the via through a 0.7 mm hole alone: 3 mm of line on each side taken off with the solver's own phase constant.
     Palace, taken off with straight lines of the same length: -19.5 deg, finer mesh -19.0 deg; before decision 67 -20.5 deg here."""
-    pytest.importorskip("triangle")
+    pytest.importorskip("numba")  # meshes without the triangle package too
     m = transition(0.7 * mm).layout.mesh(0.3 * mm, 0.05 * mm, kind="tri")
     r = Solver(m, plane_stack(), verbose=False).sweep([15e9], interp=None)
     ph = np.angle(r.S[0, 1, 0] * np.exp(1j * r.gamma[0].imag.sum() * 3e-3), deg=True)

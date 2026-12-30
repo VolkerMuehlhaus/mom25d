@@ -82,7 +82,7 @@ def test_layers_of_any_thickness():
 
 def test_shunt_via_in_a_substrate_of_any_thickness():
     """0.2 / 3 mm: the whole via used to vanish (|S21| 0.98 instead of 0.012 at 15 GHz)."""
-    pytest.importorskip("triangle")
+    pytest.importorskip("numba")  # meshes without the triangle package too
     w, S = 0.15 * mm, []
     for h in (0.2 / 3 * mm, 0.0666666667 * mm):
         lay = Layout()
@@ -121,7 +121,7 @@ def shunt(er, vias, split, drill=2 * 0.59017 * 0.26587 * mm):
 
 @pytest.mark.parametrize("er", [1.0, 3.66])
 def test_split_full_wave_via_vs_openems(er):
-    pytest.importorskip("triangle")
+    pytest.importorskip("numba")  # meshes without the triangle package too
     L, p = shunt(er, "full", 4)
     lo, hi = OPENEMS[er]
     assert np.all(L > np.array(lo)) and np.all(L < 1.02 * np.array(hi))  # 2 %: line fit in air at 3.75 GHz
@@ -151,7 +151,7 @@ def caged(planes, f, split=4):
 
 def test_caged_via_vs_openems():
     """Phase of S11 [deg] at 10, 20, 30 GHz between two openEMS meshes (tests/data/ref_caged_via_openems.py), +- 6 deg."""
-    pytest.importorskip("triangle")
+    pytest.importorskip("numba")  # meshes without the triangle package too
     s, r = caged(5, [10 * GHz, 20 * GHz, 30 * GHz])
     assert len(s.mesh.frills) == 4 and len(s.mesh.frills[0]["seg_up"]) == 4
     z = r.z0_line[:, 0].real
@@ -177,7 +177,7 @@ def test_plate_current_agrees_with_the_frill_model():
     from mom25d.antipad import ring_spectrum
     from mom25d.viawave import _j0
 
-    pytest.importorskip("triangle")
+    pytest.importorskip("numba")  # meshes without the triangle package too
     s, _ = caged(3, [20 * GHz])
     g = s.greens(20 * GHz)
     s.impedance(20 * GHz, g)
@@ -209,7 +209,7 @@ def test_compressed_solvers_match_dense(case, method):
     """The linear functions as unknowns of the operator (decision 52) against their elimination in the dense solver: vias between
     traces and ground (thin and thick copper), pieces of a caged via that only meet antipads, and the default filaments of a via between
     two lines."""
-    pytest.importorskip("triangle")
+    pytest.importorskip("numba")  # meshes without the triangle package too
     pytest.importorskip("numba")
     f = np.array([1, 10, 30]) * GHz
     if case == "antipads":
@@ -260,7 +260,7 @@ def test_vias_beside_all_copper(method):
 
 
 def test_auto_method_with_full_wave_vias(monkeypatch):
-    pytest.importorskip("triangle")
+    pytest.importorskip("numba")  # meshes without the triangle package too
     pytest.importorskip("numba")
     s, _ = caged(3, [10 * GHz])
     assert s.method == "dense"
@@ -294,7 +294,7 @@ def _pair():
 def test_stitched_line_pair_vs_palace():
     """Coupling between lines through stitched ground with the default vias (decision 53). Palace: near end -59.4 / -55.3 dB, far end
     -55.0 / -50.1 dB at 10 / 20 GHz; openEMS within 0.6 dB of that. The quasi-static vias give -42.9 / -34.7 and -39.6 / -29.1 dB."""
-    pytest.importorskip("triangle")
+    pytest.importorskip("numba")  # meshes without the triangle package too
     r = Solver(_pair().mesh(0.6 * mm, 0.08 * mm, kind="tri"), Substrate(3.66, H, 0.0037), verbose=False).sweep(np.array([10, 20]) * GHz, interp=None)
     db = 20 * np.log10(np.abs(r.renormalize(50)[:, :, 0]))
     np.testing.assert_allclose(db[:, 2:], [[-59.4, -55.0], [-55.3, -50.1]], atol=1.5)
@@ -306,7 +306,7 @@ THICK = Stackup([Dielectric(H, 3.66, 0.0037), Dielectric(0.035 * mm, 1.0)], {"to
 def test_thick_stitched_line_pair_vs_palace():
     """The same pair in 35 um copper (decision 60). Palace, copper as solid blocks: near end -58.3 / -55.1 dB, far end -55.5 / -50.5 dB at
     10 / 20 GHz. The quasi-static vias, the only ones with thick metal before, give -43.4 / -35.9 and -39.9 / -28.8 dB."""
-    pytest.importorskip("triangle")
+    pytest.importorskip("numba")  # meshes without the triangle package too
     lay = _pair()
     lay.add_thickness("top", "top_t")
     with warnings.catch_warnings():
@@ -321,7 +321,7 @@ def test_thick_stitched_line_pair_vs_palace():
 def test_via_between_thick_levels_vs_palace():
     """35 um strips on two levels, a via through a 0.7 mm opening between them; one piece of the via lies inside the lower strip. S21 phase in
     Palace at 15 GHz 145.5 deg (thin copper 143.9 deg)."""
-    pytest.importorskip("triangle")
+    pytest.importorskip("numba")  # meshes without the triangle package too
     from test_antipad import transition
 
     t = 0.035 * mm
@@ -433,7 +433,7 @@ def through(planes, f, cell=0.25, edge=0.06):
 
 def test_wall_current_enters_the_pad_by_sectors():
     """The mesher puts a ring of triangles along the wall of a via through an antipad; every filament has its own four of them."""
-    pytest.importorskip("triangle")
+    pytest.importorskip("numba")  # meshes without the triangle package too
     s, _ = through(2, [])
     m = s.mesh
     for end in ("top_tris", "bottom_tris"):
@@ -445,7 +445,7 @@ def test_wall_current_enters_the_pad_by_sectors():
 
 def test_uniform_current_at_an_opening_both_ways():
     """Uniform via current -> antipad ring functions in a closed homogeneous section: transmission line (_vertical_layers) against the modes (_vertical)."""
-    pytest.importorskip("triangle")
+    pytest.importorskip("numba")  # meshes without the triangle package too
     from mom25d.antipad import FrillModel
 
     s, _ = through(3, [])
@@ -475,7 +475,7 @@ PALACE_THROUGH = {1: [(0.1956 + 0.0210j, 0.0856 - 0.9690j), (-0.4120 - 0.1393j, 
 
 @pytest.mark.parametrize("planes", [1, 3])
 def test_via_through_openings_vs_palace(planes):
-    pytest.importorskip("triangle")
+    pytest.importorskip("numba")  # meshes without the triangle package too
     s, r = through(planes, [10 * GHz, 30 * GHz])
     for S, (s11, s21) in zip(r.S, PALACE_THROUGH[planes]):
         assert abs(0.5 * (S[0, 0] + S[1, 1]) - s11) < 0.015
@@ -487,7 +487,7 @@ def test_via_through_openings_vs_palace(planes):
 def test_no_charge_left_in_loops_through_filaments(filaments):
     """A cos(m phi) current round a barrel that meets a pad and an antipad is a loop: at low frequencies its impedance is that of one inductance.
     With the end charges of the filaments taken at two places it had a false resonance near 1 GHz (decision 67)."""
-    pytest.importorskip("triangle")
+    pytest.importorskip("numba")  # meshes without the triangle package too
     s, _ = through(1, [])
     m = s.mesh
     if filaments != 8:

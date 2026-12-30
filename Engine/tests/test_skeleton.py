@@ -305,7 +305,7 @@ def test_board_with_via_ports(kind):
     (pairs of triangles, single triangles), so their results only meet on a fine mesh: at 10 GHz 0.027, 0.016 and 0.006
     apart with triangles of 0.8, 0.4 and 0.2 mm."""
     if kind == "tri":
-        pytest.importorskip("triangle")
+        pytest.importorskip("numba")  # meshes without the triangle package too
     layout = Layout()
     layout.add_rect(-0.6 * mm, 0, 20.6 * mm, 1.1 * mm)
     layout.add_rect(8 * mm, 1.1 * mm, 9.1 * mm, 7 * mm)

@@ -197,7 +197,7 @@ def test_errors():
 def test_feed_ports_inside_a_box(kind):
     """An ordinary de-embedded feed line in a box much larger than its fields equals the open solution."""
     if kind == "tri":
-        pytest.importorskip("triangle")
+        pytest.importorskip("numba")  # meshes without the triangle package too
     st = Stackup([Dielectric(0.254 * mm, 3.66, 0.004)], {"top": 1})
     W, F = 0.5561 * mm, [10 * GHz]
     out = []

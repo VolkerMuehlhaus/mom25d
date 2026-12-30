@@ -36,7 +36,7 @@ def test_distant_ground():
 
 def test_meshed_ground_plane():
     """A microstrip line above a wide meshed plane behaves like the one above the solid ground plane."""
-    pytest.importorskip("triangle")
+    pytest.importorskip("numba")  # meshes without the triangle package too
     length, height, f = 200 * um, 6 * um, 60 * GHz
     out = []
     for meshed in (False, True):

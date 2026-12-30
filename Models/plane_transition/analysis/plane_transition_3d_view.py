@@ -11,7 +11,6 @@ import os
 import sys
 
 import numpy as np
-import triangle
 from shapely.geometry import Point, box
 
 here = os.path.dirname(os.path.abspath(__file__))
@@ -19,6 +18,7 @@ sys.path[:0] = [os.path.join(here, "..", "geometry"), os.path.join(here, "..", "
 RESULTS = os.path.join(here, "..", "results")
 
 from mom25d import Solver, mm  # noqa: E402
+from mom25d import mesher  # noqa: E402
 from mom25d.antipad import ring_nodes  # noqa: E402
 from plane_transition import ANTI, H, layout, stackup  # noqa: E402
 
@@ -46,7 +46,7 @@ outer = np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
 V = np.r_[outer, ring]
 nO, nR = len(outer), len(ring)
 S = [(i, (i + 1) % nO) for i in range(nO)] + [(nO + i, nO + (i + 1) % nR) for i in range(nR)]
-t = triangle.triangulate(dict(vertices=V, segments=S, holes=[[0.0, 0.0]]), "pQ")
+t = mesher.triangulate(dict(vertices=V, segments=S, holes=[[0.0, 0.0]]))
 plane_mesh = dict(nodes=np.round(t["vertices"], 5).tolist(), tris=t["triangles"].tolist())
 
 vias = []

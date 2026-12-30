@@ -9,7 +9,7 @@ from mom25d import Dielectric, Layout, Solver, Stackup, mm
 from mom25d.antipad import FrillModel
 from mom25d.uneven import Hole, _bessel, radial_q, shapes
 
-pytest.importorskip("triangle")
+pytest.importorskip("numba")  # meshes without the triangle package too
 SPEC = (2, 1, 4)
 
 

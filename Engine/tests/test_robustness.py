@@ -7,7 +7,7 @@ import pytest
 from mom25d import GHz, Layout, Solver, Substrate, mm
 from mom25d import freqinterp, view3d
 
-pytest.importorskip("triangle")
+pytest.importorskip("numba")  # meshes without the triangle package too
 pytest.importorskip("shapely")
 from shapely.geometry import Polygon  # noqa: E402
 

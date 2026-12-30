@@ -1362,6 +1362,16 @@ Units are SI (metres, Hz); `mm`, `GHz` helpers exported. Time convention e^{jωt
     - Above 6000 the block had been thinned and GMRES then stalled for 300 steps before the second try: gone, with `PREC_AP_FULL`, `PREC_AP_DROP`, `PREC_AP_ITS`.
     - Single precision for the dense LU: GMRES did not converge at 0.1 GHz. Kept double.
     - Left: the openings' own fill (coupling to the metal, dense M-M block), about 40 % of the time; its kernels take 60 s at 0.01 GHz.
+99. **Built-in triangle mesher** (2026-12-30; `mesher.py`, `_refine.py`, tests `test_mesher.py`). Shewchuk's Triangle may not be shipped commercially and has no arm64 wheel. Used when `triangle` is not installed or `MOM25D_MESHER=own`;
+    with Triangle installed the meshes are bit for bit as before.
+    - Constrained Delaunay of `skeleton/delaunay.py`, then points added one at a time (Ungor's off-centres, worst triangle first), never on a segment (Triangle's `YY`): a point beyond a segment or in its diametral lens is dropped and the triangle stays. Crossing
+      segments are divided first (`_noded`).
+    - Tried and wrong, all seen on a via under a line (L up to 2.5 % off) or in the angles: the diametral circle instead of the lens (a third too coarse beside long segments); a centroid or mid-side point where the circumcentre
+      is refused (angles down to 15 deg); graded bounds set once per round (children keep the large triangle's bound: now it goes down by 4 at a time).
+    - 3000 random layouts of `_random_layout`: no failure that Triangle does not also have, triangles 1.003 x Triangle's, share below 15 deg 11.3 / 11.3 %, meshing 93 / 89 s. Sample models |dS| <= 0.0020 between the meshers,
+      as much as 0.8 x the cells gives (<= 0.0027).
+    - view3d with `dmax`: the outlines are divided first, since Triangle put points on them there.
+    - numba does not notice changes in `skeleton/delaunay.py`: delete `__pycache__` after editing it.
 
 
 ## Validation baseline (keep these numbers when changing things)

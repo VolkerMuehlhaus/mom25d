@@ -150,7 +150,7 @@ def _overlap_layout(vias, planes=()):
                                                (1.8, 0.3, None), (2.2, 0.3, None)])
 def test_overlapping_vias_warn_once(kind, second, drill, what):
     if kind == "tri":
-        pytest.importorskip("triangle")
+        pytest.importorskip("numba")  # meshes without the triangle package too
     lay = _overlap_layout([(1.5, {}), (second, dict(drill=drill * mm))])
     with warnings.catch_warnings(record=True) as w:
         warnings.simplefilter("always")

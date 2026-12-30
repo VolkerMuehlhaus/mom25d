@@ -5,7 +5,7 @@ import pytest
 
 from mom25d import GHz, Layout, Solver, Substrate, analytic, mm
 
-pytest.importorskip("triangle")
+pytest.importorskip("numba")  # meshes without the triangle package too
 pytest.importorskip("shapely")
 
 DATA = os.path.join(os.path.dirname(__file__), "data")

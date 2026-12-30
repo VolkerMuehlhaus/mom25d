@@ -1,5 +1,6 @@
 """Unstructured triangular meshing of a Layout (constrained Delaunay, via
-Shewchuk's Triangle: `pip install triangle`; needs shapely).
+Shewchuk's Triangle where the `triangle` package is installed, else mesher.py, which
+needs numba; needs shapely).
 
 Per metal layer:
 - every port feed line gets a structured strip in its own coordinates (s
@@ -279,8 +280,13 @@ def triangulate_layout(layout, max_cell, edge_cell=None, min_angle=20.0, max_asp
     size : optional graded interior: a callable mapping points (n, 2) [m] to the largest cell size there [m]
            (capped by max_cell), e.g. `graded_size` -- fine near the signal copper, coarse in the far pour."""
     import shapely
-    import triangle
     from shapely.geometry import Point, Polygon, box
+
+    from . import mesher
+
+    own = mesher.backend() == "own"
+    if not own:
+        import triangle
 
     if not 0 < min_angle <= 30:
         raise ValueError("min_angle must be in (0, 30] degrees (Triangle may not terminate above)")
@@ -425,9 +431,13 @@ def triangulate_layout(layout, max_cell, edge_cell=None, min_angle=20.0, max_asp
                 pslg = dict(vertices=V, segments=S)
                 if len(hp):
                     pslg["holes"] = hp
-                out = triangle.triangulate(pslg, opts)
-                if size is not None and keep is interior and "triangles" in out and len(out["triangles"]):
-                    out = _refine_to_size(out, size, amax, min_angle)
+                if own:
+                    area = amax if size is None else (lambda c: np.minimum(0.5 * np.asarray(size(c), float) ** 2, amax))
+                    out = mesher.triangulate(pslg, min_angle, area) if keep is interior else mesher.triangulate(pslg)
+                else:
+                    out = triangle.triangulate(pslg, opts)
+                    if size is not None and keep is interior and "triangles" in out and len(out["triangles"]):
+                        out = _refine_to_size(out, size, amax, min_angle)
                 if "triangles" in out and len(out["triangles"]):
                     lay_nodes.append(out["vertices"])
                     lay_tris.append(out["triangles"] + sum(len(n) for n in lay_nodes[:-1]))

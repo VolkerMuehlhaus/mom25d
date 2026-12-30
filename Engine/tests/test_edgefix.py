@@ -6,7 +6,7 @@ from mom25d import Dielectric, Layout, Solver, Stackup, mm
 from mom25d.edgefix import CONCAVE, EDGE_GROWTH
 
 pytest.importorskip("shapely")
-pytest.importorskip("triangle")
+pytest.importorskip("numba")  # meshes without the triangle package too
 
 
 def _line(w, L=8.0, feed=20.0):

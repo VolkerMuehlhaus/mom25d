@@ -145,7 +145,7 @@ def test_solder_mask_vs_openems():
 def test_line_below_its_reference_plane():
     """A line on the bottom of a board (plane 0.17 mm above, 2 mm of air to the ground below) is the same line as one on top:
     its voltage goes to the plane above. Measured to the ground below, Z0 fell from 52 to 38 ohm over 5-30 GHz (|S21| +1.2 dB)."""
-    pytest.importorskip("triangle")
+    pytest.importorskip("numba")  # meshes without the triangle package too
     from mom25d import Dielectric, Layout, Solver, Stackup, mm
 
     f, w, d = np.array([5e9, 15e9, 30e9]), 0.36 * mm, Dielectric(0.17 * mm, 3.4, 0.004)
