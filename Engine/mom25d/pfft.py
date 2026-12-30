@@ -30,6 +30,7 @@ from .constants import EPS0, MU0
 from .hmatrix import HOperator, _Cluster, _dist
 from .integrals import TRI3_BARY, TRI3_W
 from .nearinterp import NearInterp
+from .sheetloss import wall_values
 
 if _fast.ENABLED:
     import numba as nb
@@ -510,7 +511,7 @@ class PFFTOperator(HOperator):
         W, n = self.walls, self.nb
         M = sp.csr_matrix((1j * omega * W["L"], (W["rows"], W["cols"])), shape=(n, n))
         if np.any(zs):
-            z = (zs[W["idx"]] if np.ndim(zs) else zs) * W["hl"]
+            z = wall_values(zs, W["idx"]) * W["hl"]
             M = M + sp.csr_matrix((z, (W["idx"], W["idx"])), shape=(n, n))
         return (0.5 * (M + M.T)).tocsr()
 
@@ -583,7 +584,9 @@ class PFFTOperator(HOperator):
             try:
                 super()._preconditioner()
             finally:
-                self.near, self.Zxb, self.near_full = near, Zxb, None
+                self.near, self.Zxb = near, Zxb
+                if not self._ap_thin:  # else needed once more if GMRES stalls with it
+                    self.near_full = None
         return self._prec
 
     def _grid(self, P, PT, G, x):

@@ -269,3 +269,31 @@ def test_compiled_potential_integrals(d):
     for a, b in zip(integrals.potential_integrals(V, r, d), integrals._potential_integrals(V, r, d)):
         assert np.isfinite(a).all()
         assert np.abs(a - b).max() < 1e-12 * np.abs(b).max()
+
+def test_retry_with_all_opening_couplings(monkeypatch):
+    """GMRES stalling with the thin preconditioner of large plane openings builds the whole one instead (it crashed: the near
+    matrix it needs had been dropped)."""
+    from shapely.geometry import box
+
+    from mom25d import Layout
+
+    lay = Layout()
+    lay.add_plane("L2")
+    lay.add_aperture("L2", box(-0.5 * mm, -0.8 * mm, 0.5 * mm, 0.8 * mm))
+    lay.add_rect(-2 * mm, -0.15 * mm, 2 * mm, 0.15 * mm)
+    for n, x in (("1", -1), ("2", 1)):
+        lay.add_port(n, (x * 2 * mm, 0), "-x" if x < 0 else "+x", 0.3 * mm, 5 * mm)
+    st = Stackup([Dielectric(0.2 * mm, 3.0, 0.002), Dielectric(0.1 * mm, 3.0, 0.002)], {"top": 2}, "air", planes={"L2": 1})
+    m = lay.mesh(0.15 * mm, edge_cell=0.05 * mm, kind="tri")
+
+    def solve(method):
+        return Solver(m, st, verbose=False, method=method, z0=50.0).sweep([5e9], interp=None).S
+
+    ref = solve("dense")
+    built = []
+    original = HOperator._preconditioner
+    monkeypatch.setattr(HOperator, "PREC_AP_FULL", 0)
+    monkeypatch.setattr(HOperator, "PREC_AP_ITS", 1)  # the first try fails
+    monkeypatch.setattr(HOperator, "_preconditioner", lambda self: (built.append(self._prec is None), original(self))[1])
+    assert np.abs(solve("pfft") - ref).max() < 2e-3
+    assert sum(built) >= 2

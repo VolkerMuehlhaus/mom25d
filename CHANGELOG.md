@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Fixed: FFT solver with large plane openings, crash (`'NoneType' object has no attribute 'tocoo'`)** when GMRES stalled and the preconditioner was to be rebuilt with all their couplings.
 - **New: `mom25d.skeleton`**, a fast direct solver for chip passives (decision 90). `Structure` describes a chip (dielectrics with conductivity, metals
   of finite thickness as several sheets, via fields, ports between two metals or across a gap within one) and meshes it with quadrilaterals.
   `SkeletonSolver` solves it by recursive skeletonization with a third-order correction from the residual of the full matrix, and sweeps
