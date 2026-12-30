@@ -112,8 +112,8 @@ result assumes anyway (infinite layers, PEC ground, sheet copper, ...) is in [AS
   frequency, the per-port GMRES solves dominate (before the new preconditioner of D43, which needs ~10 iterations at low frequency).
 - FFT solver (`method="pfft"`, D43; `"auto"` takes it above 3000 unknowns, D74): needs numba; no shielding box. |dS| up to 5e-4 at 0.05-0.1 GHz (H-matrix
   5e-3), <= 1e-4 from 1 GHz (since D82; before, short feeds made S at 0.1 GHz uncertain by far more). Tested to
-  N 58 000; plane apertures: N 14 373, 6 662 of them in the opening, |dS| <= 2.4e-4 but hardly faster than the H-matrix (184-537 s per
-  frequency: the opening's own block is stored in full).
+  N 58 000; plane apertures: N 14 373, 6 662 of them in the opening, |dS| <= 2.4e-4. The opening's own block is stored and
+  factorised in full (2 x 16 B x its unknowns squared); one frequency with 7 967 unknowns, 6 208 of them in the opening: 23 s and 3.3 GB (D98).
 - FFT solver: memory follows the near pairs of triangles, measured 2.0-4.7 GB for 1.3-3.6 million (N 8 000 - 23 000, uneven meshes, D51).
   `mom25d.pfft.near_share(mesh)` gives their share of all pairs; `"auto"` takes the H-matrix above 15 %.
 - `Solver(method="auto")` may pick the FFT or the H-matrix; `memory_estimate()` then returns None (use `method="dense"` to get it).

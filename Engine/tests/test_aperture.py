@@ -65,30 +65,50 @@ def test_dense_equals_hmatrix():
     assert np.abs(rd.renormalize() - rh.renormalize()).max() < 1e-3
 
 
-def test_preconditioner_drops_weak_opening_entries(monkeypatch):
-    """Large openings go into the preconditioner without their weak couplings. At 20 GHz that is enough; at 1 GHz GMRES
-    stalls without them (loops of M keep a false charge) and they are put back. The solution stays."""
-    from mom25d import hmatrix
+@pytest.mark.parametrize("f, method", [(20, "hmatrix"), (1, "hmatrix"), (20, "pfft")])
+def test_preconditioner_with_the_openings_apart(monkeypatch, f, method):
+    """Many opening unknowns: their dense block is factorised apart from the sparse part. The same inverse, so the same
+    iterations and currents as one sparse LU of the whole."""
+    from mom25d import _fast, hmatrix
 
+    if method == "pfft" and not _fast.ENABLED:
+        pytest.skip("the FFT operator needs numba")
     lay, st = _gcpw(0.3, airback=False, L=1.0, feed=4.0)
     m = lay.mesh(0.4 * mm, edge_cell=0.06 * mm, kind="tri")
-    assert m.n_ap < hmatrix.HOperator.PREC_AP_FULL
-    nnz, splu = [], hmatrix.spla.splu
-    monkeypatch.setattr(hmatrix.spla, "splu", lambda P, *a, **k: (nnz.append(P.nnz), splu(P, *a, **k))[1])
 
-    def currents(f, full):
-        monkeypatch.setattr(hmatrix.HOperator, "PREC_AP_FULL", full)
-        nnz.clear()
-        s = Solver(m, st, verbose=False, method="hmatrix")
+    def solve(limit):
+        monkeypatch.setattr(hmatrix.HOperator, "PREC_AP_DENSE", limit)
+        s = Solver(m, st, verbose=False, method=method)
         x = s.solve_currents(f * GHz)
-        return x, list(nnz), s._hop
+        return x, s._hop.stats["gmres_iterations"], s._hop.stats["precond"]
 
-    for f, tries in ((20, 1), (1, 2)):
-        a, whole, _ = currents(f, 10**6)
-        b, thin, op = currents(f, 0)
-        assert len(whole) == 1 and len(thin) == tries and thin[0] < 0.8 * whole[0]
-        assert np.abs(a - b).max() < 1e-4 * np.abs(a).max()
-        assert (op._ap_whole > 0) == (tries == 2) and (tries == 1 or thin[1] == whole[0])
+    a, steps_a, how_a = solve(10**6)
+    b, steps_b, how_b = solve(0)
+    assert "dense LU" in how_b and "dense LU" not in how_a
+    assert np.abs(np.subtract(steps_a, steps_b)).max() <= 1
+    assert np.abs(a - b).max() < 1e-4 * np.abs(a).max()
+
+
+@pytest.mark.parametrize("n, nx", [(60, 25), (15, 40)])  # more, and fewer, sparse than dense unknowns
+def test_inverse_with_a_dense_border(n, nx):
+    import scipy.sparse as sp
+
+    from mom25d.hmatrix import _Bordered
+
+    rng = np.random.default_rng(1)
+
+    def rand(*shape):
+        return rng.standard_normal(shape) + 1j * rng.standard_normal(shape)
+
+    A = rand(n, n) * (rng.random((n, n)) < 0.1)
+    A = sp.csr_matrix(A + A.T + 10 * np.eye(n))
+    X = sp.csr_matrix(rand(nx, n) * (rng.random((nx, n)) < 0.3))
+    D = rand(nx, nx)
+    D = D + D.T + 10 * np.eye(nx)
+    M = np.block([[A.toarray(), X.T.toarray()], [X.toarray(), D]])
+    inverse = _Bordered(A, X, D.copy())
+    for b in (rand(n + nx), rand(n + nx, 3)):
+        assert np.abs(M @ inverse(b) - b).max() < 1e-9
 
 
 def test_view_planes_show_apertures():

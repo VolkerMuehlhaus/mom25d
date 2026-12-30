@@ -585,8 +585,7 @@ class PFFTOperator(HOperator):
                 super()._preconditioner()
             finally:
                 self.near, self.Zxb = near, Zxb
-                if not self._ap_thin:  # else needed once more if GMRES stalls with it
-                    self.near_full = None
+                self.near_full = None
         return self._prec
 
     def _grid(self, P, PT, G, x):

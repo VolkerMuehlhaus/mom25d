@@ -1357,6 +1357,11 @@ Units are SI (metres, Hz); `mm`, `GHz` helpers exported. Time convention e^{jωt
     - Stripline (W, h1/h2, t; line + floor at 5 GHz against 2-D strip + both planes, R / Rs): 0.15 0.1/0.1 18 um 5899 / 5343, 0.3 0.2/0.2 3342 / 2995, 0.15 0.1/0.3 6047 / 5509, 0.15 0.3/0.1 5185 / 5509; one face 50-70 % high.
     - GCPW (W, G, H, t; strip + pours + ground): 0.556 0.2 0.254 35 um 2222 / 2011, 0.3 0.2 0.2 18 um 3769 / 3396, 0.2 0.1 0.1 5335 / 5011, 0.15 0.075 0.2 6962 / 6927; one face 50-64 % high.
     - `add_thickness` (two sheets) keeps its impedance; `SkeletonSolver` on a Layout keeps the one-face impedance.
+98. **Preconditioner with large plane openings** (2026-12-30; `hmatrix._Bordered`, above `PREC_AP_DENSE` = 1000 opening unknowns). The openings' M-M block is dense, and one sparse LU of [[A, X^T], [X, D]] worked through it on one thread (10 s at 3438 unknowns, 41 s at 6208). Now sparse LU of A (the metal) and dense LU of D - X A^-1 X^T; the same inverse, so the same iterations.
+    - 0.3 mm line over a 2 mm opening, FFT solver, one frequency, 8 threads, before -> after: N 4911 (3438 in the opening) 18.2 -> 9.7 s; N 7967 (6208) at 10 GHz 141 -> 23 s and 5.6 -> 3.3 GB, at 1 GHz 248 -> 46 s; S the same to 4 digits, 0.01-10 GHz.
+    - Above 6000 the block had been thinned and GMRES then stalled for 300 steps before the second try: gone, with `PREC_AP_FULL`, `PREC_AP_DROP`, `PREC_AP_ITS`.
+    - Single precision for the dense LU: GMRES did not converge at 0.1 GHz. Kept double.
+    - Left: the openings' own fill (coupling to the metal, dense M-M block), about 40 % of the time; its kernels take 60 s at 0.01 GHz.
 
 
 ## Validation baseline (keep these numbers when changing things)

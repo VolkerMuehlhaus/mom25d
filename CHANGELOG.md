@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Much faster with large plane openings** (decision 98; results unchanged). The openings' dense block is factorised on its own, on all threads, not as part of one sparse LU. One frequency, 7967 unknowns of which 6208 in the opening: 141 to 23 s and 5.6 to 3.3 GB at 10 GHz; 4911 / 3438: 18 to 10 s. The thinning of that block
+  above 6000 unknowns, and the second try when GMRES stalled with it, are gone (`HOperator.PREC_AP_FULL` / `PREC_AP_DROP` / `PREC_AP_ITS` replaced by `PREC_AP_DENSE`).
 - **Fixed: a mesh with vias saved (pickled) by an earlier version failed to solve** (`KeyError: 'top_share'`).
 - **Fixed, results change with `sigma=`: copper loss of strips much lower** (decision 97). All current was on one face and the loss grew with finer edge cells: 0.3 mm microstrip on 0.1 mm, 18 um copper, R / Rs at 5 GHz 3682 / 4018 / 4435 1/m with
   edge cells of 0.04 / 0.02 / 0.01 mm (2-D: 2480), now 2670-2750 whatever the cells; other single strips 2-15 % above 2-D (before up to 100 %), stripline strips 6-14 %, grounded coplanar lines 0-12 %. Line Q, filter insertion loss and attenuation come out accordingly better. Ground planes, thick metal

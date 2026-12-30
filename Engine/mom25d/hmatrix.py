@@ -156,6 +156,63 @@ def _recompress(U, V, tol):
     return qu @ (w[:, :k] * s[:k]), qv @ xh[:k].T
 
 
+def _sparse_factor(P):
+    """(solve, kind) of the sparse preconditioner matrix P."""
+    P = P.tocsc()
+    try:
+        # complex symmetric pattern: minimum degree without pivoting has 3x less fill than COLAMD with
+        # pivoting and is ~5x faster; checked with one solve
+        with threadpool_limits(1, "blas"):  # its blocks are small: threads do not help, and beside other jobs they waited
+            # for each other (5 -> 40 s with three jobs at a time)
+            lu = spla.splu(P, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0, options=dict(SymmetricMode=True))
+        v = np.random.default_rng(0).standard_normal(P.shape[0]).astype(complex)
+        # 1e-3: good enough for GMRES, which checks the solution. With 1e-6 stitched boards took the slow way below 0.3 GHz (2 -> 14 s)
+        if np.linalg.norm(P @ lu.solve(v) - v) < 1e-3 * np.linalg.norm(v):
+            return lu.solve, "sparse LU"
+    except (MemoryError, RuntimeError):
+        pass
+    try:
+        return spla.splu(P, permc_spec="COLAMD").solve, "sparse LU (pivoted)"
+    except (MemoryError, RuntimeError):
+        return spla.spilu(P, drop_tol=1e-5, fill_factor=20).solve, "ILU"
+
+
+class _Bordered:
+    """Inverse of [[A, X^T], [X, D]] with sparse A and dense D (the plane openings' couplings): sparse LU of A and dense LU of
+    D - X A^-1 X^T. A sparse LU of the whole matrix works through D on one thread, several times slower."""
+
+    CHUNK = 256  # right-hand sides of A at a time
+
+    def __init__(self, A, X, D):
+        self.n, self.X = A.shape[0], X.tocsr()
+        self.A, self.kind = _sparse_factor(A)
+        S = D
+        J = np.unique(self.X.indices)  # unknowns of A that couple to the border
+        if J.size < len(D):  # X A^-1 X^T from (A^-1)[J, J]
+            G = np.empty((J.size, J.size), complex)
+            for k in range(0, J.size, self.CHUNK):
+                j = J[k:k + self.CHUNK]
+                E = np.zeros((self.n, j.size), complex)
+                E[j, np.arange(j.size)] = 1.0
+                G[:, k:k + j.size] = self.A(E)[J]
+            XJ = self.X[:, J].toarray()  # the couplings are mostly filled: dense, for BLAS on all threads
+            S -= (XJ @ G) @ XJ.T
+        else:
+            for k in range(0, len(D), self.CHUNK):
+                S[:, k:k + self.CHUNK] -= self.X @ self.A(self.X[k:k + self.CHUNK].T.toarray().astype(complex))
+        if len(S) > 30000:  # scipy's LAPACK has 32-bit indices (N^2 overflows), numpy's may not
+            inv = np.linalg.inv(S)
+            self.S = lambda r: inv @ r
+        else:
+            lu = sla.lu_factor(S, overwrite_a=True, check_finite=False)
+            self.S = lambda r: sla.lu_solve(lu, r, check_finite=False)
+
+    def __call__(self, b):
+        y = self.A(b[:self.n])
+        x = self.S(b[self.n:] - self.X @ y)
+        return np.concatenate([y - self.A(self.X.T @ x), x])
+
+
 class HOperator:
     """Compressed MoM operator for a Solver's mesh (same unknown order as
     the dense Z: RWG, via segments, antipad rings)."""
@@ -170,9 +227,7 @@ class HOperator:
     PREC_SIZES = 6.0  # plain preconditioner: near entries within this many cell sizes (3: 30x more GMRES its)
     PREC_SIZES_CHARGE = 2.0  # the same for the charge-consistent one (3: 7 instead of 9 its, more fill)
     REUSE = 1.2  # the preconditioner of another frequency is kept up to this ratio of frequencies while it saves time (1: never)
-    PREC_AP_FULL = 6000  # up to this many unknowns the openings' M-M block goes into the preconditioner whole ...
-    PREC_AP_DROP = 1e-3  # ... above without entries below this x row max (3e-2: GMRES stalled), as long as GMRES then ...
-    PREC_AP_ITS = 300  # ... needs no more steps than this: at low frequency they are missing (loops of M keep a false charge)
+    PREC_AP_DENSE = 1000  # more opening unknowns than this: their dense block is factorised apart (_Bordered)
 
     def __init__(self, solver, leaf=48, eta=1.0, tol=1e-4, near_factor=3.0, far_factor=10.0,
                  block=32, verbose=True):
@@ -182,7 +237,6 @@ class HOperator:
         self.solver, self.tol, self.verbose = solver, tol, verbose
         self.near_interp = None  # nearinterp.NearInterp: near couplings interpolated over frequency
         self._prec = self._pinfo = None  # preconditioner and where it comes from (solve)
-        self._ap_thin, self._ap_whole = False, 0.0  # weak M-M entries left out of it; up to this frequency [Hz] they are needed
         m = solver.mesh
         st = solver.stack
         via_z = {n: st.level_z(n) for n in m.layer_names + list(getattr(m, "planes", []))}
@@ -720,6 +774,7 @@ class HOperator:
                 if not self.split_charge:  # already in the kept entries
                     Q = Q - Q.multiply(sp.csr_matrix((np.ones(Pm.nnz), Pm.indices, Pm.indptr), shape=Pm.shape))
                 Pm = Pm + Q
+            border = None
             if nx:  # couple the extras through their strongest entries only
                 Zxb = self.Zxb.copy()
                 thr = 1e-3 * np.abs(Zxb).max(axis=1, keepdims=True)
@@ -746,38 +801,18 @@ class HOperator:
                     keep = np.abs(Za.data) >= 1e-3 * rmax[Za.row]
                     Xs = sp.vstack([Xs, sp.csr_matrix((Za.data[keep], (Za.row[keep], Za.col[keep])),
                                                       shape=Za.shape)])
-                Zxx = np.array(Zxx, copy=True)
-                self._ap_thin = self.na > self.PREC_AP_FULL and self._freq > self._ap_whole
-                if self._ap_thin:  # the aperture M-M block is dense: keep its strong entries only (a dense 8k block
-                    a0 = nx - self.na   # made the sparse LU and the ILU run out of memory, 2026-10-16)
-                    Y = Zxx[a0:, a0:]
-                    thr = self.PREC_AP_DROP * np.abs(Y).max(axis=1, keepdims=True)
-                    Y[np.abs(Y) < thr] = 0
-                    Zxx[a0:, a0:] = Y
-                Pm = sp.bmat([[Pm, Xs.T], [Xs, sp.csr_matrix(Zxx)]])
+                if self.na > self.PREC_AP_DENSE:  # the openings' block is dense: kept apart from the sparse part
+                    border = Xs, np.array(Zxx, complex)
+                else:
+                    Pm = sp.bmat([[Pm, Xs.T], [Xs, sp.csr_matrix(Zxx)]])
             t = time.time()
-            Pm = Pm.tocsc()
-            kind = None
-            try:
-                # complex symmetric pattern: minimum degree without pivoting has 3x less fill than COLAMD with
-                # pivoting and is ~5x faster; checked with one solve
-                with threadpool_limits(1, "blas"):  # its blocks are small: threads do not help, and beside other jobs they waited
-                    # for each other (5 -> 40 s with three jobs at a time)
-                    lu = spla.splu(Pm, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0, options=dict(SymmetricMode=True))
-                v = np.random.default_rng(0).standard_normal(Pm.shape[0]).astype(complex)
-                # 1e-3: good enough for GMRES, which checks the solution. With 1e-6 stitched boards took the slow way below 0.3 GHz (2 -> 14 s)
-                if np.linalg.norm(Pm @ lu.solve(v) - v) < 1e-3 * np.linalg.norm(v):
-                    self._prec, kind = lu.solve, "sparse LU"
-            except (MemoryError, RuntimeError):
-                pass
-            if kind is None:
-                try:
-                    lu = spla.splu(Pm, permc_spec="COLAMD")
-                    self._prec, kind = lu.solve, "sparse LU (pivoted)"
-                except (MemoryError, RuntimeError):
-                    ilu = spla.spilu(Pm, drop_tol=1e-5, fill_factor=20)
-                    self._prec, kind = ilu.solve, "ILU"
-            self.stats["precond"] = f"{kind} {time.time() - t:.1f}s ({Pm.nnz / 1e6:.1f} M nnz)"
+            if border is None:
+                self._prec, kind = _sparse_factor(Pm)
+                nnz = f"{Pm.nnz / 1e6:.1f} M nnz"
+            else:
+                self._prec = _Bordered(Pm, *border)
+                kind, nnz = f"{self._prec.kind} + dense LU", f"{Pm.nnz / 1e6:.1f} M nnz, {len(border[1])} dense unknowns"
+            self.stats["precond"] = f"{kind} {time.time() - t:.1f}s ({nnz})"
             self._prec_old = False
             self._pinfo = dict(freq=self._freq, setup=time.time() - t0, steps=None, spent=0.0, used=0, done=False)
         return self._prec
@@ -802,21 +837,8 @@ class HOperator:
         return X[own]
 
     def _solve_with_own(self, B, rtol, maxiter):
-        """solve() with the preconditioner of this frequency; if weak couplings of the openings were left out of it and
-        that shows (PREC_AP_ITS), once more with all of them, and from then on at every frequency up to 1.5 times this one."""
-        prec = self._preconditioner()
-        if self._ap_thin and maxiter > self.PREC_AP_ITS:
-            try:
-                with warnings.catch_warnings():
-                    warnings.simplefilter("error", RuntimeWarning)
-                    return self._iterate(B, prec, rtol, self.PREC_AP_ITS)
-            except (RuntimeError, RuntimeWarning):
-                if self.verbose:
-                    print("    GMRES stalled: preconditioner with all couplings of the plane openings", flush=True)
-                self._ap_whole = 1.5 * self._freq
-                self._prec = None
-                prec = self._preconditioner()
-        return self._iterate(B, prec, rtol, maxiter)
+        """solve() with the preconditioner of this frequency."""
+        return self._iterate(B, self._preconditioner(), rtol, maxiter)
 
     def _iterate(self, B, prec, rtol, maxiter):
         from .blockgmres import block_gmres
