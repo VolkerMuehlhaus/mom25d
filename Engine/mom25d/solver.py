@@ -1291,6 +1291,9 @@ class Solver:
             Z = Zx
         if getattr(self.mesh, "n_ap", 0):
             B, Y = self.apertures().blocks(freq)
+            if self.apertures().via_loss is not None:
+                v, D = self.apertures().via_loss
+                Z[np.ix_(v, v)] += D
             nj, na = Z.shape[0], Y.shape[0]
             Zx = np.zeros((nj + na, nj + na), complex)
             Zx[:nj, :nj] = Z

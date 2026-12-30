@@ -107,6 +107,7 @@ Bare module names are in `Engine/mom25d/`.
 | `Engine/tests/test_dxf.py` | synthetic DXF (header cm, data mm): bulge arc area, keyhole -> interior ring, signal/ground split, outline seam (~3 s) |
 | `box.py` | shielding box: `BoxTable` (smooth part of the periodic kernel), `BoxedGreens` (wraps the open kernels; via TEM and image terms, line voltage, calibration of wall ports), `add_box_terms` (fill, with `_fast.box_vals`) |
 | `slotcal.py` | `LineEnd`, `SlotCalibration`: auxiliary lines cut from the layout round a slot port, series L and shunt C taken off (decision 94) |
+| `planeloss.py` | `PlaneLoss`: copper loss of the planes round openings, first order (decision 96) |
 | `leakage.py` + `templates/leakage.html` | parallel-plate cavity leakage: `cavity_leakage` (per closed section: TEM power per via P_a = 1/2 Re(I_a* Z_TEM I), total, angular pattern, cavity voltage map), `leakage_case` / `leakage_view` (self-contained dark page: map + per-via table + polar + power budget). Lossless transition without stitching: cavity 93-97 % of 1-|S|^2 (rest = top radiation); resolution ~0.1 % P_inc per via (J0(ka) self term). Model: `Models/plane_transition/analysis/leakage_map.py` |
 | `adaptive.py` | `adaptive`, `RationalFit`: adaptive frequency sweep (`sweep(adaptive=True)`, decision 46); tests `Engine/tests/test_adaptive.py` |
 | `portfit.py` | line data of the ports smooth over frequency (`sweep(smooth_ports=True)`, decision 47) |
@@ -1284,6 +1285,15 @@ Units are SI (metres, Hz); `mm`, `GHz` helpers exported. Time convention e^{jωt
       mesh with a layer per plane, assembled by `solver.assemble`.
     - 0.3 / 0.2 mm GCPW on 0.3 mm of eps_r 3, second plane 0.1 mm above the ground with a slot of half-width 0.2 / 0.4 / 0.6 mm, Z0: 71.5 / 75.0 / 75.0 ohm, without that plane 75.0 (2-D FD 70.3 / 73.9 / 74.1, without 74.1); before 64.5 at 0.4 mm (FD solid 63.7).
     - A via through several meshed openings is still wrong (one quasi-static piece without coupling to the openings, decision 36): use `antipad=`.
+96. **Copper loss round openings** (2026-12-30; `planeloss.PlaneLoss`, added in `ApertureModel.blocks`; tests at the end of `test_metal_in_void.py`). A line left in an opening has its current on the closed plane, which was lossless: `sigma` changed nothing.
+    - First order: Zs Int H_a . H_b over the plane faces of the sections next to openings, H magnetostatic with images (magnetic charge div M, vias). On faces with openings the foil counts half (two faces), at the rim Lewin's stopping distance t / 290.
+    - 0.556 / 0.2 mm GCPW of decision 91, sigma 5.8e7, R / Rs straight from the fields in the middle of an 8 mm line (I from dV/dx): 1911 / 1952 / 1902 / 1772 1/m at 1 / 3 / 10 / 20 GHz with t = 35 um (2-D boundary elements 2011),
+      2291 / 2342 / 2284 / 2137 with 5 um (2496). Ground plane alone 314-321 (301).
+    - Attenuation from lines of 3 and 6 mm: 1.52 / 2.58 / 3.27 / 4.31 dB/m at 1 / 3 / 5 / 10 GHz. **Above 5 GHz two lengths are no measure of it:** the ports radiate and see each other, the lossless line comes out at 0.7 dB/m at 10 and -3.2 at 20 GHz.
+    - 2-D reference for alpha: take R from it and the model's own Z0. With 35 um copper the 2-D line has 43 ohm, the sheet 47, i.e. 9 % in alpha.
+    - Sign check: beyond a via at the end of a line the fields of opening and vias on the ground cancel (0.8 of 17 A/m left 3 mm away).
+    - Sections with meshed copper are left out: `greens.py` gives their planes the loss of a solid sheet, and the product of the two fields is missing.
+    - Integrals over triangles and vias in pieces of 512 points, then to the basis functions; points get sparser away from the openings (1 % in R): 172 s and 9 GB -> 32 s and 3 GB with 7309 unknowns.
 
 
 ## Validation baseline (keep these numbers when changing things)

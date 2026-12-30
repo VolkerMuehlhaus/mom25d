@@ -417,6 +417,7 @@ class ApertureModel:
     VERTICAL = True  # couple via segments / side walls to the aperture
     TEM_DYNAMIC = True  # full-span vias in closed sections: H1(2) TEM field (False: static 1/(2 pi rho))
     CUT_DZ = 25.0  # metal sources further than CUT_DZ * dz from the aperture are left out
+    LOSS = True  # copper loss of the planes round the openings (planeloss.py)
     DROP = 1e-7  # coupling entries below DROP x the largest are dropped
     FINE_FRAC = 1.0  # parts at most FINE_FRAC x the width of the kernel (_near_values) across
 
@@ -459,6 +460,8 @@ class ApertureModel:
         self.n = m.n_ap
         self.main = _tri_data(m)
         self._vert = self._vertical_sources()
+        self._loss = None
+        self.via_loss = None  # of the last blocks(): (unknowns, matrix) to be added to the vertical currents' own block
         self._pairs = {}
 
     # -------------------------------------------------- vertical currents
@@ -529,7 +532,18 @@ class ApertureModel:
             np.add.at(Yg, (ii, jj), -1j * omega * EPS0 * np.array(thick)[self.all.edge_layer[ii]] * gv)
         at = np.concatenate(at)
         Y[np.ix_(at, at)] = Yg
-        return sp.vstack([b for _, b in sorted(Bt, key=lambda q: q[0])]).T.tocsr(), Y
+        B = sp.vstack([b for _, b in sorted(Bt, key=lambda q: q[0])]).T.tocsr()
+        if st.sigma and self.LOSS:
+            if self._loss is None:
+                from .planeloss import PlaneLoss
+
+                self._loss = PlaneLoss(self)
+            Dmm, Dmv, Dvv = self._loss.blocks(freq)
+            Y += Dmm
+            v = self._loss.vert
+            B = B + sp.csr_matrix((np.ones(v.size), (v, np.arange(v.size))), shape=(n_main, v.size)) @ sp.csr_matrix(Dmv.T)
+            self.via_loss = (v, Dvv)
+        return B, Y
 
     def _coupling(self, g, K, side):
         """D_side = <f_m^M, H_side(unit source n)> as a sparse (na x n_main)

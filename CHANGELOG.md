@@ -10,6 +10,8 @@
   another one acted like solid copper. 0.3 mm coplanar line in a plane, next plane cleared under it: Z0 64.5 -> 75 ohm (2-D solver: 0.2 ohm below the line without that plane, 74.1). Two lines in openings of their own 0.24 mm apart: coupling up to
   9 dB too low. **Models with more than one opening should be run again.** One opening: unchanged.
 - **New: Z0 and phase constant of the line from de-embedded slot ports**: `SweepResult.z0_line` and `gamma` (imaginary part; the attenuation is not determined) at ports with `deembed=`.
+- **Fixed, results change with `sigma=`: the copper round plane openings has loss** (decision 96). Lines left in an opening were lossless whatever `sigma`: 0.56 mm coplanar line, 35 um copper, now 1.52 dB/m at 1 GHz (2-D solver 1.53 for the same Z0).
+  Setup once per model: 3 s with 2083, 32 s with 7309 unknowns. Sections with meshed copper are as before.
 - **Results change: the oscillation screen searches wider** (`mom25d.oscillation`): as far as the coupling formulas can still close a loop instead of 15 mm (lines) and 40 mm (vias), lines into upstream vias, signal vias beside the chain. A board can show more
   loops, and worse ones. New: `extra_victims` for other copper, a coverage section in the report, a red circle round the worst loop in the viewer. As before: `"auto_range": false, "victim_vias": false` (lines into vias still count). [Engine/docs/oscillation.md](Engine/docs/oscillation.md).
 - **Fixed: iterative solvers with plane openings, "GMRES did not converge" or up to 40 times more iterations**, worst below 10 GHz. Only in `main` of 2026-12-29: weak couplings of the openings were left out of the preconditioner to save memory.

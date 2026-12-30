@@ -3,6 +3,8 @@ the pour's void (a hole of the aperture region, not meshed), slot ports / slot l
 opening. Reference: the GCPW of test_gcpw.py (W 0.5561, G 0.2 mm on 0.254 mm eps 3.66) with an infinite
 coplanar ground: 2-D quasi-static FD (tests/data/aperture_fd2d.py set to this cross-section, no L2) gives
 Z0 46.55 ohm, eeff 2.693."""
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -338,3 +340,54 @@ def test_openings_of_two_planes_see_each_other():
     assert z[0] == pytest.approx(74.09, rel=0.02)
     assert z[1:] / z[0] == pytest.approx([70.34 / 74.09, 73.86 / 74.09], abs=0.008)  # 0.85 before, as over solid copper
     assert e[1:] / e[0] == pytest.approx([2.1618 / 2.1305, 2.1323 / 2.1305], abs=0.005)
+
+
+def test_copper_loss_of_a_line_in_an_opening():
+    """Attenuation from two lengths against a 2-D boundary-element solution with 35 um copper, R / Rs = 2011 1/m, for the line's
+    47 ohm: 1.52 against 1.53 dB/m at 1 GHz, 2.6 against 2.65 at 3 GHz; it was 0. Lossless dielectric."""
+    fs, M = [1.0, 3.0], []
+    for sigma in (None, 5.8e7):
+        M.append([])
+        for L in (3 * mm, 6 * mm):
+            lay, st = _line(L)
+            st = replace(st, layers=[replace(d, tand=0.0) for d in st.layers], sigma=sigma)
+            M[-1].append(_solve(lay, st, fs))
+    assert np.abs(1 - (np.abs(M[0][1]) ** 2).sum(1)).max() < 2e-3  # radiation only
+    for k, f in enumerate(fs):
+        a = []
+        for S3, S6 in M:
+            g = np.arccosh(0.5 * np.trace(_abcd(S6[k]) @ np.linalg.inv(_abcd(S3[k]))) + 0j)
+            a.append(8.686 * g.real * np.sign(g.imag) / (3 * mm))
+        ref = 8.686 * 2011 * np.sqrt(np.pi * f * GHz * 4e-7 * np.pi / 5.8e7) / (2 * 47)
+        assert a[1] - a[0] == pytest.approx(ref, rel=0.06), f
+
+
+def test_fields_of_openings_and_vias_on_the_copper_cancel():
+    """Beyond the via at the end of a line nothing is left of the field on the ground: relative sign and size of the two parts."""
+    lay, st = _line(4 * mm, "via", ports=1)
+    s = Solver(lay.mesh(0.2 * mm, edge_cell=0.04 * mm, kind="tri"), replace(st, sigma=5.8e7), verbose=False, method="dense")
+    x = s.sweep([1 * GHz], interp=None, keep_currents=True).currents[0][:, 0]
+    loss = s.apertures()._loss
+    p = np.array([[4 * mm, 0.0]])
+    m = x[-s.apertures().n:] / (2j * np.pi * GHz * 4e-7 * np.pi)
+    opening = -loss._charge_field(0, p, H, 0.0, H)(slice(None)) @ (loss._div(0) @ m)  # below the plane: -M
+    vias = loss._via_field(p, 0.0, 0.0, H) @ x[loss.vert]
+    assert np.abs(opening + vias)[1, 0] < 0.15 * np.abs(vias)[1, 0]
+
+
+def test_no_opening_loss_beside_meshed_copper():
+    """A section with meshed copper keeps the loss it had; the sections without get theirs. Dense and H-matrix solver agree."""
+    st = Stackup([Dielectric(0.2 * mm, 3.0), Dielectric(0.2 * mm, 3.0)], {"L1": 2}, "air", planes={"L2": 1}, sigma=5.8e7)
+    lay = Layout()
+    lay.add_rect(-3 * mm, -0.2 * mm, 3 * mm, 0.2 * mm, layer="L1")
+    lay.add_aperture("L2", box(-0.5 * mm, -0.8 * mm, 0.5 * mm, 0.8 * mm))
+    for x in (-2.8 * mm, 2.8 * mm):
+        lay.add_via_port(f"P{x > 0:d}", lay.add_via(x, 0, drill=0.15 * mm, pad=0.2 * mm, top="L1", bottom="L2"))
+    m = lay.mesh(0.3 * mm, edge_cell=0.08 * mm, kind="tri")
+    S = [Solver(m, st, verbose=False, method=k).sweep([10 * GHz], interp=None).S for k in ("dense", "hmatrix")]
+    assert np.abs(S[0] - S[1]).max() < 2e-3
+    s = Solver(m, st, verbose=False, method="dense")
+    s.sweep([10 * GHz], interp=None)
+    Q = s.apertures()._loss.Q
+    n = s.apertures().n
+    assert set(Q) == {True, False} and all(np.trace(q[:n, :n]) > 0 for q in Q.values())  # L2 from below, ground

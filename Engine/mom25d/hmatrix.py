@@ -641,6 +641,9 @@ class HOperator:
         if self.na:
             B, Y = self.solver.apertures().blocks(greens.freq)
             nb, a0 = self.nb, self.nv + self.nf
+            if self.solver.apertures().via_loss is not None:
+                v, D = self.solver.apertures().via_loss
+                self.Zxx[np.ix_(v - nb, v - nb)] += D
             self.Zab = B[:nb].T.tocsr()
             Bx = B[nb:].toarray()
             if self.nl_via:  # the linear functions do not couple to openings
