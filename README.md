@@ -12,7 +12,7 @@ substrate  eps_r, tanδ              0 < z < h
 ═══ ground ═══════════════════════  z = 0
 ```
 
-With `sigma` set, conductor loss covers both the strip (surface impedance) and
+With `sigma` set, conductor loss covers both the strip (surface impedance on both faces and the copper edges, decision 97) and
 the ground plane (quasi-static return current, `Substrate(ground_loss=True)`,
 the default). The ground is otherwise treated as a perfect conductor.
 Supported beyond that:
@@ -670,7 +670,8 @@ image (DCIM) approximation.
 - Well-separated triangle pairs use a cheaper 3-point inner rule with no
   singularity extraction.
 - Losses are included: tanδ through a complex ε_r, and finite-thickness
-  conductors through a skin-effect surface impedance Z_s = k_c coth(k_c t)/σ.
+  conductors through a skin-effect surface impedance. A conductor meshed as one sheet carries the current of both faces: their difference
+  follows from the planes and copper near it, and the current peak at an edge is cut off at t / 290 (decision 97, `sheetloss.py`).
 
 **Mesh** (`mesh.py`, `trimesh.py`). Two kinds, `layout.mesh(max_cell,
 edge_cell, kind=...)`:

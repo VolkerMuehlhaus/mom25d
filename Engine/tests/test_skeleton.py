@@ -345,8 +345,9 @@ def test_layout_of_a_chip(order):
 
 
 @pytest.mark.parametrize("roughness", [None, 3e-6, (0.2e-6, 5.0)])
-def test_dispersion_roughness_and_port_ends(roughness):
+def test_dispersion_roughness_and_port_ends(roughness, monkeypatch):
     """A board, solved at a reduced scale: permittivity that changes with frequency, rough foils, and a port at the upper end of its via."""
+    monkeypatch.setattr(Solver, "SHEET_LOSS", False)  # SkeletonSolver has the one-face impedance on a Layout: compare like with like
     stack = Stackup([Dielectric(0.3 * mm, 3.6, 0.02, f_ref=1 * GHz), Dielectric(0.2 * mm, 3.6, 0.02, f_ref=1 * GHz)], {"low": 1, "top": 2},
                     sigma=5e7, roughness=roughness)
     layout = Layout()

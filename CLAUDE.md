@@ -107,6 +107,7 @@ Bare module names are in `Engine/mom25d/`.
 | `Engine/tests/test_dxf.py` | synthetic DXF (header cm, data mm): bulge arc area, keyhole -> interior ring, signal/ground split, outline seam (~3 s) |
 | `box.py` | shielding box: `BoxTable` (smooth part of the periodic kernel), `BoxedGreens` (wraps the open kernels; via TEM and image terms, line voltage, calibration of wall ports), `add_box_terms` (fill, with `_fast.box_vals`) |
 | `slotcal.py` | `LineEnd`, `SlotCalibration`: auxiliary lines cut from the layout round a slot port, series L and shunt C taken off (decision 94) |
+| `sheetloss.py` | `SheetLoss`: copper loss of copper meshed as one sheet, both faces and edges (decision 97) |
 | `planeloss.py` | `PlaneLoss`: copper loss of the planes round openings, first order (decision 96) |
 | `leakage.py` + `templates/leakage.html` | parallel-plate cavity leakage: `cavity_leakage` (per closed section: TEM power per via P_a = 1/2 Re(I_a* Z_TEM I), total, angular pattern, cavity voltage map), `leakage_case` / `leakage_view` (self-contained dark page: map + per-via table + polar + power budget). Lossless transition without stitching: cavity 93-97 % of 1-|S|^2 (rest = top radiation); resolution ~0.1 % P_inc per via (J0(ka) self term). Model: `Models/plane_transition/analysis/leakage_map.py` |
 | `adaptive.py` | `adaptive`, `RationalFit`: adaptive frequency sweep (`sweep(adaptive=True)`, decision 46); tests `Engine/tests/test_adaptive.py` |
@@ -1345,6 +1346,15 @@ Units are SI (metres, Hz); `mm`, `GHz` helpers exported. Time convention e^{jωt
     - Sign check: beyond a via at the end of a line the fields of opening and vias on the ground cancel (0.8 of 17 A/m left 3 mm away).
     - Sections with meshed copper are left out: `greens.py` gives their planes the loss of a solid sheet, and the product of the two fields is missing.
     - Integrals over triangles and vias in pieces of 512 points, then to the basis functions; points get sparser away from the openings (1 % in R): 172 s and 9 GB -> 32 s and 3 GB with 7309 unknowns.
+97. **Copper loss of strips** (2026-12-30; `sheetloss.py`, `Solver.SHEET_LOSS`; tests `test_sheetloss.py`). The one-face impedance on the sheet current was 50-100 % high and did not converge (J^2 ~ 1 / distance at an edge).
+    - loss = k_c / (2 sigma) [coth(k_c t / 2) J^2 + tanh(k_c t / 2) D^2]; D = J_bottom - J_top = kappa J. A geometry-only kappa instead of the operator D = Poisson(2 h) J: one number per triangle, sparse, same in every solver.
+      kappa = Poisson kernel of the piece of copper (images in a section of two planes; max with meshed copper facing it) x <sqrt(1 + 0.3 h W / (d1 d2))> / local value. 1-D study, Int D^2 against D from J: within 5 % for W / h 0.3-30.
+    - Edge cells: mean J^2 / (mean J)^2 = ln(1 + e / d0) / (4 (sqrt(1 + d0 / e) - sqrt(d0 / e))^2) for the current along the edge, d0 = t / 290.8 (Lewin), plus delta^2 / (pi t) for foils thinner than the skin depth.
+    - Side walls: 1 / (1 + 1.5 t / W) (2-D boundary elements against the two-face sheet, t / W 0.007-0.2).
+    - R / Rs of single strips (radiation taken off with a run at sigma 1e12), 5 / 20 GHz, 2-D in brackets: 0.3 on 0.1 mm, 18 um: 2670 / 2706 (2480); 0.6 on 0.254, 35 um: 1413 / 1445 (1253); 1.0 on 0.1, 18 um: 879 / 887 (836);
+      0.1 on 0.1, 10 um: 7490 / 7610 (6959). Ground plane unchanged (within 6 %).
+    - Coupled 0.15 mm lines on 0.1 mm, 18 um, gaps 0.05 / 0.1 / 0.3 mm, R / Rs per strip at 5 GHz, odd: 5710 / 5140 / 4823 (2-D 5700 / 4793 / 4408), even: 4640 / 4671 / 4766 (4645 / 4563 / 4501); one face: 60-80 % high.
+    - `add_thickness` (two sheets) keeps its impedance; `SkeletonSolver` on a Layout keeps the one-face impedance.
 
 
 ## Validation baseline (keep these numbers when changing things)

@@ -204,6 +204,10 @@ of a few micrometres.
 ## Limits
 
 - What the table at the top says is missing.
+- On a `Layout`, the copper loss is that of one face of each sheet. `Solver` has
+  both faces and the edges since decision 97 (strips: much less loss), so with
+  `sigma` the two differ; `Solver.SHEET_LOSS = False` compares like with like.
+  `Structure` is not concerned.
 - One loss value per metal and frequency: no roughness, no etch bias, no
   temperature. Metals with a slope or a conformal passivation are not modelled.
 - Sheets are fitted to conductors with a rectangular cross-section. For a pair

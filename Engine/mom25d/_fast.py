@@ -640,3 +640,27 @@ def csr_dot(A, x):
     Y = np.empty((A.shape[0], x.shape[1]), complex)
     _csr_block(A.indptr, A.indices, A.data.astype(complex, copy=False), np.ascontiguousarray(x, dtype=complex), Y)
     return Y
+
+
+if ENABLED:
+    @nb.njit(parallel=True, cache=True, error_model="numpy")
+    def poisson(P, s, A, B):
+        """sheetloss.poisson, compiled."""
+        out = np.empty(P.shape[0])
+        for i in nb.prange(P.shape[0]):
+            h, tot = s[i], 0.0
+            for e in range(A.shape[0]):
+                ax, ay, bx, by = A[e, 0] - P[i, 0], A[e, 1] - P[i, 1], B[e, 0] - P[i, 0], B[e, 1] - P[i, 1]
+                tx, ty = bx - ax, by - ay
+                L = np.sqrt(tx * tx + ty * ty)
+                tx, ty = tx / L, ty / L
+                p = ax * ty - ay * tx
+                q = abs(p)
+                if q == 0.0:
+                    continue
+                u, v = bx * tx + by * ty, ax * tx + ay * ty
+                f = np.arctan2(u, q) - np.arctan2(h * u, q * np.sqrt(q * q + u * u + h * h)) \
+                    - np.arctan2(v, q) + np.arctan2(h * v, q * np.sqrt(q * q + v * v + h * h))
+                tot += f if p > 0 else -f
+            out[i] = tot / (2 * np.pi)
+        return out

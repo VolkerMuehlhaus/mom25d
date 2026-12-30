@@ -39,6 +39,7 @@ from . import _fast
 from .backref import BackRef
 from .constants import EPS0, MU0
 from .integrals import TRI3_BARY, TRI3_W, TRI7_W, potential_integrals, quad_points
+from .sheetloss import gram_loss, wall_values
 
 try:
     from threadpoolctl import threadpool_limits
@@ -524,10 +525,10 @@ class HOperator:
         self.near = sp.csr_matrix((near, self._near_ind, self._near_ptr), shape=(self.nb, self.nb))
         ii, jj, vv = [], [], []
         if np.any(zs):
-            gi, gj, gg = g.gram
+            gi, gj, _ = g.gram
             ii.append(gi)
             jj.append(gj)
-            vv.append((zs[gi] if np.ndim(zs) else zs) * gg)
+            vv.append(gram_loss(zs, g.gram))
         W = g.walls
         if W is not None:
             ii.append(W["rows"])
@@ -536,7 +537,7 @@ class HOperator:
             if np.any(zs):
                 ii.append(W["idx"])
                 jj.append(W["idx"])
-                vv.append((zs[W["idx"]] if np.ndim(zs) else zs) * W["hl"])
+                vv.append(wall_values(zs, W["idx"]) * W["hl"])
         if vv:
             M = sp.csr_matrix((np.concatenate(vv), (np.concatenate(ii), np.concatenate(jj))), shape=self.near.shape)
             self.near = (self.near + 0.5 * (M + M.T)).tocsr()

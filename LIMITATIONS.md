@@ -149,6 +149,11 @@ result assumes anyway (infinite layers, PEC ground, sheet copper, ...) is in [AS
 - Roughness (D78) is one factor for both faces of a foil and all levels; via walls are smooth. Dispersion is the wideband Debye model only (no tables).
 - With losses, alpha is fitted freely: de-embedding noise can bias |S21| by 0.2-0.5 % (longer feeds help).
 - Ground-plane loss model valid for k1 h << 1 (D13).
+- **Copper loss of strips** (D97): R of a single strip 2-15 % above a 2-D solver (W / h 1 to 10, foils 10-35 um on 0.1-0.25 mm), the most for thick copper on
+  a narrow line; coupled lines (0.15 mm, gaps 0.05-0.3 mm, 0.1 mm substrate, 18 um) 0-10 % above, odd and even mode. `SkeletonSolver`
+  on a `Layout` keeps the earlier one-face impedance, so its loss differs from `Solver`'s.
+- **Loss results before 2026-12-30** (D97): strip loss 50-100 % too high with flat copper and fine edge cells. Run again; `Solver.SHEET_LOSS = False` gives the old values.
+- Copper loss near DC: the loss matrix is right, but S holds a series resistance of a fraction of an ohm only to some 40 %.
 
 ## Not modelled at all
 

@@ -22,6 +22,7 @@ import numpy as np
 from .backref import BackRef
 from .constants import C0, EPS0
 from .freqinterp import _available_memory
+from .sheetloss import gram_loss
 
 
 def _light_greens(sub_stack, levels, freq):
@@ -335,8 +336,8 @@ class BoxInterp:
             Z = 1j * w * A + K / (1j * w * EPS0)
         zs, _ = s._zs(f)
         if np.any(zs):
-            ii, jj, g = s.geometry().gram
-            np.add.at(Z, (ii, jj), (zs[ii] if np.ndim(zs) else zs) * g)
+            gram = s.geometry().gram
+            np.add.at(Z, gram[:2], gram_loss(zs, gram))
         if self.floor is not None:
             Z += s.stack.surface_impedance(f) * self.floor
         return Z if len(self.data[0]) == 3 else self._with_vias(Z, f)

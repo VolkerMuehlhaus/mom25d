@@ -39,6 +39,7 @@ from . import _fast, analytic
 from .constants import C0, EPS0, MU0
 from .greens import GroundedSlabGreens
 from .integrals import TRI3_BARY, TRI3_W, TRI7_BARY, TRI7_W, potential_integrals, quad_points
+from .sheetloss import gram_loss, wall_values
 
 
 @dataclass
@@ -550,13 +551,12 @@ def assemble(mesh, greens, zs=0.0, block=32, near_factor=3.0, far_factor=10.0, g
         np.add.at(Zb, rows[ok], HB[ok])
 
     if np.any(zs):
-        ii, jj, g = geom.gram
-        np.add.at(Z, (ii, jj), (zs[ii] if np.ndim(zs) else zs) * g)
+        np.add.at(Z, geom.gram[:2], gram_loss(zs, geom.gram))
     W = geom.walls
     if W is not None:
         np.add.at(Z, (W["rows"], W["cols"]), jwmu / MU0 * W["L"])
         if np.any(zs):
-            Z[W["idx"], W["idx"]] += (zs[W["idx"]] if np.ndim(zs) else zs) * W["hl"]
+            Z[W["idx"], W["idx"]] += wall_values(zs, W["idx"]) * W["hl"]
     if nv:
         zv = zs if zs_via is None else zs_via
         # Averaged like the RWG block below: with the pad as test only, a loop through a via kept a small false charge,
@@ -1039,6 +1039,7 @@ class Solver:
         self.single = len(st.layers) == 1 and st.top == "air" and st.bottom == "gnd" and mesh.layer_names == ["top"] \
             and not any(v.port_hole for v in getattr(mesh, "whole_vias", mesh.vias))  # antipad.py needs the layered kernels
         self.zl = np.array([st.level_z(n) for n in mesh.layer_names])
+        self._sheet_loss = None
         self.thick = {}  # thick metal: mesh layer index -> copper thickness [m]
         for li, lj in enumerate(getattr(mesh, "twin_layer", [])):
             if lj < 0:
@@ -1235,17 +1236,30 @@ class Solver:
         return self.stack.surface_impedance(freq)
 
     def _zs(self, freq):
-        """(zs for the RWG bases, zs for via walls). Thick metal: each sheet
+        """(zs for the RWG bases, zs for via walls). Copper of one sheet: loss of both faces and of the edges (sheetloss.py, a
+        SheetImpedance). Thick metal: each sheet
         of a thick layer is one face of the copper, a slab of half its
         thickness (DC: the two sheets in parallel give 1/(sigma t))."""
         z, zv = self.stack.surface_impedance(freq), self.stack.surface_impedance(freq, rough=False)
-        if not self.thick or not z:
+        if not z:
             return z, zv
+        if self.SHEET_LOSS and not np.isin(self.mesh.tri_layer, list(self.thick)).all():  # some copper is one sheet
+            if self._sheet_loss is None:
+                from .sheetloss import SheetLoss
+
+                self._sheet_loss = SheetLoss(self)
+            return self._sheet_loss.impedance(freq, self.via_geometry(), self._basis_zs(freq, z)), zv
+        return self._basis_zs(freq, z), zv
+
+    def _basis_zs(self, freq, z):
+        """One-face impedance: a number, with thick metal one value per RWG basis."""
+        if not self.thick:
+            return z
         m = self.mesh
         per = np.full(len(m.layer_names), z, complex)
         for li, t in self.thick.items():
             per[li] = self.stack.surface_impedance(freq, 0.5 * t)
-        return per[m.edge_layer], zv
+        return per[m.edge_layer]
 
     def greens(self, freq):
         g = self._open_greens(freq)
@@ -1399,6 +1413,7 @@ class Solver:
     RECIP_WARN = 0.03  # ... or above this |Sij - Sji| at 50 ohm
     FIT_WARN = 0.025  # sweep() warns above this misfit of a feed's line wave, relative to the waves on it
     LINE_WINDOW = (0.12, 0.25)  # rad: fit windows electrically shorter than this get their line data from a higher frequency
+    SHEET_LOSS = True  # copper of one sheet: loss of both faces and of the edges (sheetloss.py); False: all current on one face
     FFT_N = 3000  # "auto": FFT solver above this many unknowns if few couplings are near ...
     FFT_NEAR = 0.06  # ... at most this share of the triangle pairs at FFT_N, growing with the unknowns (12 % at 6000)
     HMATRIX_N = 7000  # ... FFT or H-matrix solver above this many in any case
@@ -1611,7 +1626,8 @@ class Solver:
                          float(np.sum(m.nodes ** 2)), float(len(m.tris)),
                          float(sum(zlib.crc32(str(v).encode()) % 1000003 for v in sorted((values or {}).items())))]
                         + [float(p) for pq in self.pairs for p in pq]
-                        + [float(k) + float(p["deembed"]) for k, p in enumerate(self.iports) if p["kind"] == "slot" and p.get("deembed")])
+                        + [float(k) + float(p["deembed"]) for k, p in enumerate(self.iports) if p["kind"] == "slot" and p.get("deembed")]
+                        + ([97.0] if self.stack.sigma and self.SHEET_LOSS else []))  # copper loss of sheets (sheetloss.py)
 
     def sweep(self, freqs, keep_currents=False, interp="auto", values=None, checkpoint=None, wait_memory=None,
               smooth_ports=False, adaptive=None, start=7, max_points=None):

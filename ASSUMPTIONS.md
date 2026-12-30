@@ -24,7 +24,8 @@ another solver: a difference may be one of these, not an error. Things that fail
 - **Time convention** e^{jwt}; SI units (metres, Hz).
 - **Mixed-potential integral equation** for horizontal surface currents with exact layered Green's functions
   (Sommerfeld integrals, surface-wave poles handled exactly, no complex-image approximation).
-- **Conductor loss**: skin-effect surface impedance Z_s = k_c coth(k_c t) / sigma on the sheet; ground-plane loss
+- **Conductor loss**: skin-effect impedance of a slab, k_c / (2 sigma) [coth(k_c t / 2) J^2 + tanh(k_c t / 2) D^2] with J the sheet current and D the difference
+  between its two faces, taken from the geometry (planes and meshed copper near by, D97); current along an edge as 1 / sqrt(distance) down to t / 290. Ground-plane loss
   from the image return current (valid for k1 h << 1, D13).
 - **Dielectric loss**: complex eps_r = eps_r (1 - j tan d).
 - **Vias are full-wave** (D41, D52, D53): vertical current varying linearly along each segment, coupled to the traces through the exact layered kernels;
