@@ -149,7 +149,7 @@ result assumes anyway (infinite layers, PEC ground, sheet copper, ...) is in [AS
 - Roughness (D78) is one factor for both faces of a foil and all levels; via walls are smooth. Dispersion is the wideband Debye model only (no tables).
 - With losses, alpha is fitted freely: de-embedding noise can bias |S21| by 0.2-0.5 % (longer feeds help).
 - Ground-plane loss model valid for k1 h << 1 (D13).
-- **Stripline** (`top="pec"`): the upper plane is lossless and the floor's loss does not know of it. Line and floor together were 6 % below to 12 % above a 2-D
+- **Stripline** (`top="pec"`): the upper plane is lossless and the floor's loss does not know of it. Line and floor together were 6 % below to 14 % above a 2-D
   solver (both planes); the floor alone is wrong by up to a factor of 6. Planes given by `planes=` are lossless too, except round openings (D96).
 - **Copper loss of strips** (D97): R of a single strip 2-15 % above a 2-D solver (W / h 1 to 10, foils 10-35 um on 0.1-0.25 mm), the most for thick copper on
   a narrow line; coupled lines (0.15 mm, gaps 0.05-0.3 mm, 0.1 mm substrate, 18 um) 0-10 % above, odd and even mode; stripline strips (18-35 um) 6-14 % above, grounded coplanar line with its pours 0-12 % above. `SkeletonSolver`
