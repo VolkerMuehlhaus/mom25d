@@ -1354,6 +1354,8 @@ Units are SI (metres, Hz); `mm`, `GHz` helpers exported. Time convention e^{jωt
     - R / Rs of single strips (radiation taken off with a run at sigma 1e12), 5 / 20 GHz, 2-D in brackets: 0.3 on 0.1 mm, 18 um: 2670 / 2706 (2480); 0.6 on 0.254, 35 um: 1413 / 1445 (1253); 1.0 on 0.1, 18 um: 879 / 887 (836);
       0.1 on 0.1, 10 um: 7490 / 7610 (6959). Ground plane unchanged (within 6 %).
     - Coupled 0.15 mm lines on 0.1 mm, 18 um, gaps 0.05 / 0.1 / 0.3 mm, R / Rs per strip at 5 GHz, odd: 5710 / 5140 / 4823 (2-D 5700 / 4793 / 4408), even: 4640 / 4671 / 4766 (4645 / 4563 / 4501); one face: 60-80 % high.
+    - Stripline (W, h1/h2, t; line + floor at 5 GHz against 2-D strip + both planes, R / Rs): 0.15 0.1/0.1 18 um 5899 / 5343, 0.3 0.2/0.2 3342 / 2995, 0.15 0.1/0.3 6047 / 5509, 0.15 0.3/0.1 5185 / 5509; one face 50-70 % high.
+    - GCPW (W, G, H, t; strip + pours + ground): 0.556 0.2 0.254 35 um 2222 / 2011, 0.3 0.2 0.2 18 um 3769 / 3396, 0.2 0.1 0.1 5335 / 5011, 0.15 0.075 0.2 6962 / 6927; one face 50-64 % high.
     - `add_thickness` (two sheets) keeps its impedance; `SkeletonSolver` on a Layout keeps the one-face impedance.
 
 

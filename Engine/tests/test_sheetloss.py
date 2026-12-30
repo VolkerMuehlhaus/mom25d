@@ -33,6 +33,25 @@ def test_strip_loss_against_2d(W, t, ref):
     assert fine[0] == pytest.approx(r[0], rel=0.03)
 
 
+def test_stripline_loss_against_2d():
+    """Strip half way between two planes (0.3 mm, 0.2 + 0.2 mm, 18 um): 2-D boundary elements with the closed-form Green's
+    function of parallel plates give R / Rs 2359 1/m for the strip; the planes' share is not the strip's model."""
+    W, t = 0.3 * mm, 0.018 * mm
+    lay = Layout()
+    lay.add_rect(-3 * mm, -W / 2, 3 * mm, W / 2)
+    for n, x in (("1", -1), ("2", 1)):
+        lay.add_port(n, (x * 3 * mm, 0), "-x" if x < 0 else "+x", W, 8 * mm)
+    m = lay.mesh(0.1 * mm, edge_cell=0.03 * mm, kind="tri")
+    r = []
+    for sigma in (1e12, SIG):
+        st = Stackup([Dielectric(0.2 * mm, 3.0, 0.0), Dielectric(0.2 * mm + t, 3.0, 0.0)], {"top": 1}, "pec", sigma=sigma, t=t,
+                     ground_loss=False)
+        s = Solver(m, st, verbose=False, tand_floor=0).sweep([5 * GHz], interp=None)
+        r.append(s.gamma[0, 0].real * 2 * s.z0_line[0, 0].real)
+    ratio = (r[1] - r[0]) / np.sqrt(np.pi * 5e9 * 4e-7 * np.pi / SIG) / 2359
+    assert 0.97 < ratio < 1.18, ratio
+
+
 def test_low_frequency_is_the_dc_resistance():
     """Foil much thinner than the skin depth: the loss matrix gives a uniform current 1 / (sigma t W), whatever the two faces
     and edges. (S near DC holds this to some 40 % only.)"""
