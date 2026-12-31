@@ -108,6 +108,7 @@ Bare module names are in `Engine/mom25d/`.
 | `box.py` | shielding box: `BoxTable` (smooth part of the periodic kernel), `BoxedGreens` (wraps the open kernels; via TEM and image terms, line voltage, calibration of wall ports), `add_box_terms` (fill, with `_fast.box_vals`) |
 | `slotcal.py` | `LineEnd`, `SlotCalibration`: auxiliary lines cut from the layout round a slot port, series L and shunt C taken off (decision 94) |
 | `sheetloss.py` | `SheetLoss`: copper loss of copper meshed as one sheet, both faces and edges (decision 97) |
+| `apinterp.py` | `OpeningInterp`: blocks of plane openings from a few fills over frequency (decision 100) |
 | `planeloss.py` | `PlaneLoss`: copper loss of the planes round openings, first order (decision 96) |
 | `leakage.py` + `templates/leakage.html` | parallel-plate cavity leakage: `cavity_leakage` (per closed section: TEM power per via P_a = 1/2 Re(I_a* Z_TEM I), total, angular pattern, cavity voltage map), `leakage_case` / `leakage_view` (self-contained dark page: map + per-via table + polar + power budget). Lossless transition without stitching: cavity 93-97 % of 1-|S|^2 (rest = top radiation); resolution ~0.1 % P_inc per via (J0(ka) self term). Model: `Models/plane_transition/analysis/leakage_map.py` |
 | `adaptive.py` | `adaptive`, `RationalFit`: adaptive frequency sweep (`sweep(adaptive=True)`, decision 46); tests `Engine/tests/test_adaptive.py` |
@@ -1372,6 +1373,16 @@ Units are SI (metres, Hz); `mm`, `GHz` helpers exported. Time convention e^{jωt
       as much as 0.8 x the cells gives (<= 0.0027).
     - view3d with `dmax`: the outlines are divided first, since Triangle put points on them there.
     - numba does not notice changes in `skeleton/delaunay.py`: delete `__pycache__` after editing it.
+100. **Opening blocks from a few fills over frequency** (2026-12-31; `apinterp.py`, tests `test_apinterp.py`). Later frequencies of a sweep spent about 70 % on them.
+    - The integrals are linear in the kernels, so weights that make the kernels at f from those at stored frequencies make the blocks too. Least squares over 180 distances, not polynomials: between two planes the kernels go as
+      Hankel functions, over many wavelengths. The kernels are computed at every frequency anyway, the residual is the error (`TOL` 1e-5; above it the frequency is filled and stored). Frequencies to fill: greedy, from the kernels alone.
+      28 mm model: 7 fills for 8-12 GHz, 12 for 1-20 GHz.
+    - Three sets of weights: g_e part, charge integrals by triangles (loops keep no charge), coupling to the metal. The first two as triangles in single precision.
+    - Coupling at low frequency: a loop of magnetic current sees only what is left of h beyond its static part, ~ (k r)^2. Errors relative to h gave |dS| 0.3 at 20 MHz. So: scaled by (k r)^2 (at least `STATIC`), f^2 and 1 as rows of
+      their own, double precision, and all frequencies filled below (k d)^2 = `LOW` (0.8 GHz for 0.2 mm, eps_r 3.5).
+    - |dS| <= 2e-5 in tests with a sharp resonance (2-40 GHz), where 0.01 % of frequency is 8e-4. Feeds short against the wavelength magnify errors of the g_e part (0.02 in S at 1-2 GHz with 1e-4): its and the charges' errors count up to 10 x there, |dS| then <= 1.1e-4.
+    - N 6224 (4311 in the opening), FFT solver, s per frequency: 8-12 GHz, 41 frequencies 9.8 -> 5.1 (7 fills); 1-20 GHz, 40 frequencies, copper loss 12.0 -> 8.9 (12 fills). What is left is GMRES, its preconditioner and the metal's near couplings.
+    - Found with it: `DROP` was relative to the largest entry, those of the vias, 2000 x the metal's: |dS| up to 7e-4 at a resonance, in filled frequencies too. Now relative to each kind.
 
 
 ## Validation baseline (keep these numbers when changing things)

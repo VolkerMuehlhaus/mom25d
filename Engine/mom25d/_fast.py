@@ -664,3 +664,64 @@ if ENABLED:
                 tot += f if p > 0 else -f
             out[i] = tot / (2 * np.pi)
         return out
+
+
+if ENABLED:  # sums of stored symmetric matrices (apinterp.py); rows k and n - 1 - k together: equal shares for the threads
+    @nb.njit(parallel=True, cache=True)
+    def pack(M):
+        """The upper triangle of M, row by row, in single precision."""
+        n = M.shape[0]
+        out = np.empty(n * (n + 1) // 2, np.complex64)
+        for k in nb.prange((n + 1) // 2):
+            for i in range(k, n - k, max(n - 1 - 2 * k, 1)):
+                a = i * n - i * (i + 1) // 2
+                for j in range(i, n):
+                    out[a + j] = M[i, j]
+        return out
+
+    @nb.njit(parallel=True, cache=True)
+    def add_packed(M, P, w):
+        """Upper triangle of M += w P, P from pack()."""
+        n = M.shape[0]
+        for k in nb.prange((n + 1) // 2):
+            for i in range(k, n - k, max(n - 1 - 2 * k, 1)):
+                a = i * n - i * (i + 1) // 2
+                for j in range(i, n):
+                    M[i, j] += w * P[a + j]
+
+    @nb.njit(parallel=True, cache=True)
+    def add_scaled(y, x, w):
+        for i in nb.prange(y.size):
+            y[i] += w * x[i]
+
+    @nb.njit(parallel=True, cache=True)
+    def add_charges(M, K, t, d, f):
+        """Upper triangle of M += f div^T K div: basis m has the charge d[m, a] on the triangles t[m, a], a = 0, 1."""
+        n = M.shape[0]
+        for k in nb.prange((n + 1) // 2):
+            for i in range(k, n - k, max(n - 1 - 2 * k, 1)):
+                p, q, a, b = t[i, 0], t[i, 1], f * d[i, 0], f * d[i, 1]
+                for j in range(i, n):
+                    u, v = t[j, 0], t[j, 1]
+                    M[i, j] += (a * K[p, u] + b * K[q, u]) * d[j, 0] + (a * K[p, v] + b * K[q, v]) * d[j, 1]
+
+    @nb.njit(parallel=True, cache=True)
+    def mirror(M, f=1.0):
+        """M = f x its upper triangle, made symmetric."""
+        n, B = M.shape[0], 64
+        for i in nb.prange(n):
+            for j in range(i, n):
+                M[i, j] *= f
+        m = (n + B - 1) // B
+        for bi in nb.prange(m):
+            for bj in range(bi + 1):  # lower blocks
+                for i in range(bi * B, min(n, bi * B + B)):
+                    for j in range(bj * B, min(i, bj * B + B)):
+                        M[i, j] = M[j, i]
+
+    @nb.njit(parallel=True, cache=True)
+    def add_real(M, Q, w):
+        """M += w Q[:n, :n], Q real."""
+        for i in nb.prange(M.shape[0]):
+            for j in range(M.shape[1]):
+                M[i, j] += w * Q[i, j]

@@ -6,6 +6,7 @@ import pytest
 SLOW = {
     "test_adaptive.py": ["test_smooth_ports_and_adaptive_sweep"],
     "test_antipad.py": ["test_antipad_trend_vs_openems", "test_frill_capacitance_converges_and_falls_with_hole_size"],
+    "test_apinterp.py": ["test_band_in_parts_and_no_memory", "test_kernels_tell_the_error_of_the_blocks", "test_sweep_with_stored_fills"],
     "test_aperture.py": ["test_coupling_compiled_equals_numpy", "test_dense_equals_hmatrix",
         "test_gcpw_over_slotted_plane_vs_2d_fd", "test_preconditioner_drops_weak_opening_entries"],
     "test_box.py": ["test_box_sweep_between_fills"],

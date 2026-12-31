@@ -418,7 +418,7 @@ class ApertureModel:
     TEM_DYNAMIC = True  # full-span vias in closed sections: H1(2) TEM field (False: static 1/(2 pi rho))
     CUT_DZ = 25.0  # metal sources further than CUT_DZ * dz from the aperture are left out
     LOSS = True  # copper loss of the planes round the openings (planeloss.py)
-    DROP = 1e-7  # coupling entries below DROP x the largest are dropped
+    DROP = 1e-7  # coupling entries below DROP x the largest (of metal and of vertical currents) are dropped
     FINE_FRAC = 1.0  # parts at most FINE_FRAC x the width of the kernel (_near_values) across
 
     def __init__(self, solver):
@@ -462,7 +462,10 @@ class ApertureModel:
         self._vert = self._vertical_sources()
         self._loss = None
         self.via_loss = None  # of the last blocks(): (unknowns, matrix) to be added to the vertical currents' own block
-        self._pairs = {}
+        self._places = None
+        from .apinterp import OpeningInterp
+
+        self.interp = OpeningInterp(self)
 
     # -------------------------------------------------- vertical currents
     def _vertical_sources(self):
@@ -505,41 +508,62 @@ class ApertureModel:
         return tot / (4 * np.pi * rho)
 
     # -------------------------------------------------------------- blocks
+    def _kernels(self, freq):
+        """(ApertureKernels of every group, {(i, j): kernels between the openings of two groups}) at freq."""
+        sol, st = self.solver, self.solver.stack.at(freq)
+        Ks = [ApertureKernels(freq, st, g["lo"], g["hi"], g["levels"], sol.rho_max) for g in self.groups]
+        pairs = {(i, i): K.self_pair for i, K in enumerate(Ks)}
+        for i, j in self.facing:  # openings in the two planes of one section
+            pairs[i, j] = _facing_pair(st.section_stack(self.groups[i]["sec"]["up"]), 2 * np.pi * freq / C0, sol.rho_max)
+        return Ks, pairs
+
+    def _charge_places(self):
+        """(triangles, charges on them), (n, 2) each, of the openings' basis functions."""
+        if self._places is None:
+            C = self.geom.Cdiv.tocsc()
+            assert (np.diff(C.indptr) == 2).all()
+            self._places = C.indices.reshape(-1, 2).astype(np.int64), C.data.reshape(-1, 2).astype(float)
+        return self._places
+
+    def _fill(self, freq, Ks, pairs, charges=None):
+        """(Y, B) without the loss of the copper, all integrals computed. Y in the order of self.all. charges: receives
+        <1_T, g_q 1_T'> of the openings' triangles."""
+        import scipy.sparse as sp
+
+        from .solver import assemble
+
+        omega = 2 * np.pi * freq
+        Bt = [(g["off"], self._coupling(g, K, "up") - self._coupling(g, K, "dn")) for g, K in zip(self.groups, Ks)]  # (na x n_main)
+        Y = -(EPS0 / MU0) * assemble(self.all, _SelfGreens(omega, pairs, self.z), geom=self.geom, charges=charges)
+        thick = [K.eps_slot * K.t_slot for K in Ks]
+        if any(thick):
+            ii, jj, gv = self.geom.gram
+            np.add.at(Y, (ii, jj), -1j * omega * EPS0 * np.array(thick)[self.all.edge_layer[ii]] * gv)
+        return Y, sp.vstack([b for _, b in sorted(Bt, key=lambda q: q[0])]).T.tocsr()
+
     def blocks(self, freq):
         """B (n_main x n_ap, scipy sparse), Y (n_ap x n_ap) at freq; n_main =
         all unknowns before the aperture ones."""
-        from .solver import assemble
-
-        sol, m = self.solver, self.solver.mesh
         import scipy.sparse as sp
 
-        n_main = m.n_unknowns - self.n
-        Bt = []  # per group: (na x n_main) sparse rows
-        Y = np.zeros((self.n, self.n), complex)
-        omega = 2 * np.pi * freq
-        st, pairs, at, thick = sol.stack.at(freq), {}, [], []
-        for i, g in enumerate(self.groups):
-            K = ApertureKernels(freq, st, g["lo"], g["hi"], g["levels"], sol.rho_max)
-            pairs[i, i] = K.self_pair
-            at.append(g["off"] - n_main + np.arange(g["mesh"].n_basis))
-            thick.append(K.eps_slot * K.t_slot)
-            Bt.append((g["off"], self._coupling(g, K, "up") - self._coupling(g, K, "dn")))
-        for i, j in self.facing:  # openings in the two planes of one section
-            pairs[i, j] = _facing_pair(st.section_stack(self.groups[i]["sec"]["up"]), 2 * np.pi * freq / C0, sol.rho_max)
-        Yg = -(EPS0 / MU0) * assemble(self.all, _SelfGreens(omega, pairs, self.z), geom=self.geom)
-        if any(thick):
-            ii, jj, gv = self.geom.gram
-            np.add.at(Yg, (ii, jj), -1j * omega * EPS0 * np.array(thick)[self.all.edge_layer[ii]] * gv)
-        at = np.concatenate(at)
-        Y[np.ix_(at, at)] = Yg
-        B = sp.vstack([b for _, b in sorted(Bt, key=lambda q: q[0])]).T.tocsr()
+        from . import _fast
+
+        st, n_main = self.solver.stack, self.solver.mesh.n_unknowns - self.n
+        q = self.interp
+        if _fast.ENABLED and q.TOL > 0 and not q.off and (q.fills or q.plan is not None) and all(g["lo"] == g["hi"] for g in self.groups):
+            Y, B = q(freq)
+        else:
+            Y, B = self._fill(freq, *(q.taken(freq) or self._kernels(freq)))
+        at = np.concatenate([g["off"] - n_main + np.arange(g["mesh"].n_basis) for g in self.groups])
+        if not np.array_equal(at, np.arange(self.n)):
+            Yg, Y = Y, np.zeros((self.n, self.n), complex)
+            Y[np.ix_(at, at)] = Yg
         if st.sigma and self.LOSS:
             if self._loss is None:
                 from .planeloss import PlaneLoss
 
                 self._loss = PlaneLoss(self)
-            Dmm, Dmv, Dvv = self._loss.blocks(freq)
-            Y += Dmm
+            Dmv, Dvv = self._loss.add(Y, freq)
             v = self._loss.vert
             B = B + sp.csr_matrix((np.ones(v.size), (v, np.arange(v.size))), shape=(n_main, v.size)) @ sp.csr_matrix(Dmv.T)
             self.via_loss = (v, Dvv)
@@ -549,7 +573,7 @@ class ApertureModel:
         """D_side = <f_m^M, H_side(unit source n)> as a sparse (na x n_main)
         matrix. Sources further than CUT_DZ * dz from every aperture
         triangle (static coupling ~ (dz / R)^3) and entries below DROP x
-        the largest are left out."""
+        the largest (metal and vertical currents each) are left out."""
         import scipy.sparse as sp
 
         sol, m, st = self.solver, self.solver.mesh, self.solver.stack
@@ -612,7 +636,12 @@ class ApertureModel:
                     Hv = Hv + (sg * wp * W * h)[..., None] * phi
                 vals = cAa * np.einsum("tkd,tikd->ti", Hv, R)
                 np.add.at(D[:, colmap[idx]], ba[okA], vals[okA])
-        D[np.abs(D) < self.DROP * np.abs(D).max(initial=0.0)] = 0.0
+        up = np.isin(cols, [v[0] for v in vert])
+        for part in (up, ~up):  # apart: the entries of vias are thousands of times larger than those of the metal
+            if part.any():
+                E = D[:, part]
+                E[np.abs(E) < self.DROP * np.abs(E).max(initial=0.0)] = 0.0
+                D[:, part] = E
         Dc = sp.csr_matrix(D)
         return sp.csr_matrix((Dc.data, cols[Dc.indices], Dc.indptr), shape=(am.n_basis, n_main))
 

@@ -71,7 +71,7 @@ def _grad_inverse(P, V):
 
 
 class PlaneLoss:
-    """Loss matrix of the openings and vertical currents of an ApertureModel; `blocks(freq)`."""
+    """Loss matrix of the openings and vertical currents of an ApertureModel; `add(Y, freq)`."""
 
     model = BackRef()
 
@@ -223,11 +223,19 @@ class PlaneLoss:
         return out
 
     # ------------------------------------------------------------ matrix
-    def blocks(self, freq):
-        """(D_mm, D_mv, D_vv) to be added at freq; v: the unknowns self.vert."""
+    def add(self, Y, freq):
+        """Adds the loss among the openings to Y; (D_mv, D_vv) at freq, v: the unknowns self.vert."""
+        from . import _fast
+
         st, n = self.stack, self.model.n
-        D = np.zeros((n + self.vert.size,) * 2, complex)
-        for own, Q in self.Q.items():
-            D = D + st.surface_impedance(freq, 0.5 * st.t if own else st.t) * Q
         a = 1 / (2j * np.pi * freq * MU0)
-        return a * a * D[:n, :n], a * D[:n, n:], D[n:, n:]
+        Dmv, Dvv = np.zeros((n, self.vert.size), complex), np.zeros((self.vert.size,) * 2, complex)
+        for own, Q in self.Q.items():
+            z = complex(st.surface_impedance(freq, 0.5 * st.t if own else st.t))
+            if _fast.ENABLED:
+                _fast.add_real(Y, Q, a * a * z)
+            else:
+                Y += a * a * z * Q[:n, :n]
+            Dmv += a * z * Q[:n, n:]
+            Dvv += z * Q[n:, n:]
+        return Dmv, Dvv

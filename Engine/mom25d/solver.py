@@ -1637,6 +1637,7 @@ class Solver:
                  (FreqInterp with its defaults) when the sweep has at least
                  twice as many frequencies as anchors, else fill every point;
                  a FreqInterp -> use it; None -> exact fill at every point.
+                 Plane openings: "auto" makes their blocks from a few fills where the kernels allow it (apinterp.py).
                  Shielding box closed at the top: "auto" interpolates between a few fills with the box resonances taken
                  out (boxinterp.py), and fills the frequencies where that would not be good enough.
         values : {lumped name: value} overriding the layout's components.
@@ -1665,7 +1666,7 @@ class Solver:
         self.values = dict(values or {})
         if self.ports and self.z0_fixed is None and all(p.z0_from == "reciprocity" for p in self.ports):
             raise ValueError(self.NO_Z0)  # before the first solve, not after it
-        exact_box = interp is None  # every frequency filled, no BoxInterp
+        exact_box = interp is None  # every frequency filled, no BoxInterp or OpeningInterp
         if self.box is not None and interp not in (None, "auto"):
             raise NotImplementedError("shielding box: no FreqInterp (Z is not smooth across box resonances)")
         if self.method in ("hmatrix", "pfft") or getattr(self.mesh, "n_ap", 0) or self.box is not None:
@@ -1724,9 +1725,13 @@ class Solver:
                 done_mask[:] = False
         if not done_mask.all():
             self._wait_memory(self.memory_estimate(interp), wait_memory)
-            if self.method == "pfft":  # near couplings interpolated when enough frequencies are to come
-                left = np.unique(freqs[~done_mask])
+            left = np.unique(freqs[~done_mask])  # interpolated between fills when enough frequencies are to come:
+            if self.method == "pfft":  # near couplings
                 self._operator().near_interp.plan = () if self._adaptive else left if left.size >= 8 else None
+            if getattr(self.mesh, "n_ap", 0):  # plane openings
+                q = self.apertures().interp
+                q.off = self._exact if self._adaptive else exact_box
+                q.plan = () if self._adaptive else left if left.size >= q.MIN else None
         box = self._box_plan or (self._plan_box(freqs[~done_mask]) if self.box is not None and not exact_box else None)
         self._steady = samples is not None  # port data kept: line data of short fit windows can be replaced afterwards
         t_start = time.time()
@@ -1958,7 +1963,7 @@ class Solver:
         state = [None]
         if np.ndim(start):
             start = [int(np.abs(f - x).argmin()) for x in np.ravel(start)]
-        self._adaptive = True
+        self._adaptive, self._exact = True, interp is None
         self._box_plan = self._plan_box(f, True) if self.box is not None and interp is not None else None
         try:
             Y, solved, err, ok = adaptive(f, solve, start, tol, max_points=max_points, report=report)
