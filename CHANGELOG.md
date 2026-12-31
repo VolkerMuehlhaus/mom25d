@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 0.3.0 — 2026-12-31
+
+**Results change against 0.2.0 for nearly every model**, most of all with vias, plane openings, copper loss (`sigma=`) or ports inside the layout. Solve again
+what is compared with new results. Pin 0.2.0 to reproduce older numbers. Many entries below name a switch that gives the old result.
+
+In short:
+
+- **Vias**: full-wave by default, and coupling through stitched ground no longer 15-30 dB too high; a fault with lossy dielectrics that turned single vias into open circuits is fixed;
+  vias through planes (antipads) agree much better with Palace (caged via, 1-10 planes, 10-30 GHz: |S11| within about 0.007, linear).
+- **Lines**: Z0 1-2 % lower, within 0.5 % of exact static values; copper loss of strips now 2-15 % above a 2-D solver, before up to 100 %.
+- **Speed**: an FFT solver for large layouts, now the default choice from 3000 unknowns; adaptive frequency sweeps; plane openings, antipads and boxes several times faster.
+- **New**: `mom25d.skeleton` for chip passives, stacks without a ground plane, shielding box, copper and ports inside plane openings, differential ports, foil roughness and
+  causal dispersion, `mom25d.oscillation`, `mom25d.sparcheck`.
+- **Installation**: the `triangle` package is no longer needed (numba is, without it).
+
+In detail, roughly newest first; an entry can be overtaken by one above it:
+
 - **The `triangle` package is no longer needed** (decision 99). Without it, `kind="tri"` meshes and the 3D viewers use a built-in mesher (`mesher.py`, needs
   numba). With it installed, nothing changes. On the five sample boards the two meshers give S within 0.002 of each other. `MOM25D_MESHER=own` or
   `=triangle` chooses by hand.
