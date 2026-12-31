@@ -2,10 +2,6 @@
 
 ## Unreleased
 
-- **Sweeps with plane openings faster** (decision 100): the openings' blocks are filled at a few frequencies and combined for the others, with an error check at every frequency. From 8 frequencies on, and in adaptive sweeps, with every solver method. 6224 unknowns, 4311 of them in the opening: 8-12 GHz, 41 frequencies 9.8 -> 5.1 s per frequency; 1-20 GHz, 40 frequencies, with copper loss 12.0 -> 8.9 s.
-  S changes by up to about 1e-4 (linear), mostly less than 2e-5. As before: `sweep(..., interp=None)`. Needs numba.
-- **Fixed, results change slightly: models with plane openings and vias** (decision 100). Weak couplings from the copper to the openings were dropped by comparison with those of the vias, which are thousands of times larger. |dS| up to 7e-4 (linear) near a sharp resonance.
-
 ## 0.3.0 — 2026-12-31
 
 **Results change against 0.2.0 for nearly every model**, most of all with vias, plane openings, copper loss (`sigma=`) or ports inside the layout. Solve again
@@ -23,6 +19,9 @@ In short:
 
 In detail, roughly newest first; an entry can be overtaken by one above it:
 
+- **Sweeps with plane openings faster** (decision 100): the openings' blocks are filled at a few frequencies and combined for the others, with an error check at every frequency. From 8 frequencies on, and in adaptive sweeps, with every solver method. 6224 unknowns, 4311 of them in the opening: 8-12 GHz, 41 frequencies 9.8 -> 5.1 s per frequency; 1-20 GHz, 40 frequencies, with copper loss 12.0 -> 8.9 s.
+  S changes by up to about 1e-4 (linear), mostly less than 2e-5. As before: `sweep(..., interp=None)`. Needs numba.
+- **Fixed, results change slightly: models with plane openings and vias** (decision 100). Weak couplings from the copper to the openings were dropped by comparison with those of the vias, which are thousands of times larger. |dS| up to 7e-4 (linear) near a sharp resonance.
 - **The `triangle` package is no longer needed** (decision 99). Without it, `kind="tri"` meshes and the 3D viewers use a built-in mesher (`mesher.py`, needs
   numba). With it installed, nothing changes. On the five sample boards the two meshers give S within 0.002 of each other. `MOM25D_MESHER=own` or
   `=triangle` chooses by hand.
