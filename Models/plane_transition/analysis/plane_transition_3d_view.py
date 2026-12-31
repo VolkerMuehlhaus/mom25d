@@ -16,6 +16,7 @@ from shapely.geometry import Point, box
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(here, "..", "geometry"), os.path.join(here, "..", "..", "..", "Engine")]
 RESULTS = os.path.join(here, "..", "results")
+os.makedirs(RESULTS, exist_ok=True)
 
 from mom25d import Solver, mm  # noqa: E402
 from mom25d import mesher  # noqa: E402

@@ -19,6 +19,7 @@ import numpy as np
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(here, "..", "geometry"), os.path.join(here, "..", "..", "..", "Engine")]
 RESULTS = os.path.join(here, "..", "results")
+os.makedirs(RESULTS, exist_ok=True)
 
 from mom25d import GHz, Solver, mm  # noqa: E402
 from via_transition import DRILL, ER, H1, H2, PAD, REF, WI, WT, layout, stackup  # noqa: E402

@@ -15,6 +15,7 @@ import numpy as np
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(here, "..", "geometry"), os.path.join(here, "..", "..", "..", "Engine")]
 RESULTS = os.path.join(here, "..", "results")
+os.makedirs(RESULTS, exist_ok=True)
 REFDATA = os.path.join(here, "..", "..", "..", "Engine", "tests", "data")
 
 from gcpw_pour import layout, substrate  # noqa: E402
